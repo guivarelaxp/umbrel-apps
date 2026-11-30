@@ -41,8 +41,9 @@ done
 
 # The owner's first password, once. Later starts never reset a password the
 # owner changed; Umbrel keeps showing the initial one.
+auth_provider="$(grep -E '^HERMES_DENCH_AUTH_PROVIDER=' "${APP_DATA_ROOT}/configuration/app.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
 marker="${APP_DATA_ROOT}/owner-password-initialized"
-if [[ ! -f "${marker}" ]]; then
+if [[ "${auth_provider:-local}" == "local" && ! -f "${marker}" ]]; then
   printf '%s\n' "${APP_DENCH_OWNER_PASSWORD}" | docker exec -i gx-dench_app_1 node web/owner-password.cjs >/dev/null
   touch "${marker}"
 fi
