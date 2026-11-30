@@ -2,7 +2,7 @@ manifestVersion: 2
 id: gx-dench
 category: developer
 name: Dench
-version: "2026.11.30-13835144"
+version: "2026.11.30-facd5871"
 tagline: CRM com agentes, WhatsApp e workspace da sua empresa
 description: >-
   Dench reúne CRM, conversas com agentes, Drive, rotinas e o atendimento
@@ -18,10 +18,10 @@ description: >-
   mostrada pelo Umbrel. Troque a senha no Dench depois do primeiro login.
   O WhatsApp Web é pareado pelo QR dentro do Dench.
 developer: Dench
-website: https://github.com/guilhermexp/umbrel-apps
-repo: https://github.com/guilhermexp/umbrel-apps
-support: https://github.com/guilhermexp/umbrel-apps/issues
-icon: https://raw.githubusercontent.com/guilhermexp/umbrel-apps/main/gx-dench/icon.svg
+website: https://github.com/guivarelaxp/umbrel-apps
+repo: https://github.com/guivarelaxp/umbrel-apps
+support: https://github.com/guivarelaxp/umbrel-apps/issues
+icon: https://raw.githubusercontent.com/guivarelaxp/umbrel-apps/main/gx-dench/icon.svg
 dependencies:
   - tailscale
 port: 8460
@@ -31,5 +31,5 @@ path: ""
 defaultUsername: dono@dench.local
 defaultPassword: "${APP_DENCH_OWNER_PASSWORD}"
 deterministicPassword: false
-submitter: guilhermexp
-submission: https://github.com/guilhermexp/umbrel-apps
+submitter: guivarelaxp
+submission: https://github.com/guivarelaxp/umbrel-apps

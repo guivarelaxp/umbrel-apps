@@ -1,6 +1,6 @@
 # Dench on Umbrel
 
-This package runs the Dench server image (`ghcr.io/guilhermexp/hermes-dench`,
+This package runs the Dench server image (`ghcr.io/guivarelaxp/hermes-dench`,
 pinned by digest) on umbrelOS. It is built by the `Imagem do servidor` workflow
 of the Dench repository from `docker/server/Dockerfile`; nothing is compiled on
 the Umbrel.
