@@ -11,6 +11,10 @@ ts() { docker exec tailscale_web_1 tailscale "$@"; }
 mkdir -p "${APP_DATA_ROOT}"/{home,instance,configuration}
 chown 1000:1000 "${APP_DATA_ROOT}" "${APP_DATA_ROOT}"/{home,instance,configuration}
 chmod 700 "${APP_DATA_ROOT}"/{home,instance,configuration}
+# Navegador: chave dos perfis separada dos dados e fora do backup.
+mkdir -p "${APP_DATA_DIR}/browser-keys"
+chown 1000:1000 "${APP_DATA_DIR}/browser-keys"
+chmod 700 "${APP_DATA_DIR}/browser-keys"
 
 node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
 [[ "${node_name}" == *.ts.net ]] || { echo 'Dench: invalid Tailscale DNS name' >&2; exit 1; }

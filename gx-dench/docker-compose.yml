@@ -18,8 +18,13 @@ x-dench: &dench
     HERMES_DENCH_SERVER_API_ORIGIN: http://127.0.0.1:54321
     OPENBSP_UI_CONFIG_PATH: /data/instance/openbsp/preview.json
     NODE_ENV: production
+    # Navegador: a chave dos perfis fica fora de /data e, junto com os perfis
+    # cifrados, fora do backup do Umbrel (backupIgnore em umbrel-app.yml).
+    HERMES_DENCH_SERVER_BROWSER_BACKUP_LAYOUT: "2"
+    HERMES_DENCH_BROWSER_KEY_FILE: /browser-keys/browser-profiles.key
   volumes:
     - ${APP_DATA_ROOT}:/data
+    - ${APP_DATA_DIR}/browser-keys:/browser-keys
   logging:
     driver: json-file
     options:
