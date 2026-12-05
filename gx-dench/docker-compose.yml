@@ -18,6 +18,9 @@ x-dench: &dench
     HERMES_DENCH_SERVER_API_ORIGIN: http://127.0.0.1:54321
     OPENBSP_UI_CONFIG_PATH: /data/instance/openbsp/preview.json
     NODE_ENV: production
+    # Nunca pedir reenvio de midia ao celular: cada pedido vira notificacao de
+    # sincronizacao no aparelho (loop de 120/h observado em 2026-12-05).
+    WHATSAPP_MEDIA_REUPLOAD_PER_HOUR: "0"
     # Navegador: a chave dos perfis fica fora de /data e, junto com os perfis
     # cifrados, fora do backup do Umbrel (backupIgnore em umbrel-app.yml).
     HERMES_DENCH_SERVER_BROWSER_BACKUP_LAYOUT: "2"
