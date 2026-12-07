@@ -1,5 +1,5 @@
 x-dench: &dench
-  image: ghcr.io/guivarelaxp/hermes-dench@sha256:9319cd92054ee53ee84c993aef9c1da97b12cbbe81c6ee1d0549a21bce0fe190
+  image: ghcr.io/guivarelaxp/hermes-dench@sha256:78062c2472fee47ea9790dcbd24202a754cf614e2d392e8a6666a769fcbdf735
   platform: linux/amd64
   # Umbrel's app user; the hooks own the data folders for it.
   user: "1000:1000"
@@ -76,6 +76,9 @@ services:
       - "127.0.0.1:13461:13101"
       - "127.0.0.1:13446:15173"
       - "127.0.0.1:13447:64321"
+      # Receive-only Meta webhook; the post-start hook is the only thing that
+      # makes it public (Tailscale Funnel on 10000).
+      - "127.0.0.1:13481:5181"
     healthcheck:
       test: ["CMD", "node", "tools/server/health.mjs"]
       interval: 30s

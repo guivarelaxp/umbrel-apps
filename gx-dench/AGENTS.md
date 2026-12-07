@@ -7,8 +7,10 @@ its runtime contract live in the Dench repository (`docker/server/`,
 secrets, Umbrel seeds, tokens or private keys in this repository.
 
 Native `hooks/` run on the Umbrel host. They manage only this app's Tailscale
-Serve ports 8460 (with `/terminal-ws/`), 8446 and 8447 and must preserve every
-other handler, especially the panel on 443. Containers get no Docker socket,
+Serve ports 8460 (with `/terminal-ws/`), 8446 and 8447, plus the Funnel on
+10000 that publishes only the receive-only Meta webhook (host loopback 13481),
+and must preserve every other handler, especially the panel on 443. Nothing
+else of Dench is public. Containers get no Docker socket,
 host networking or Tailscale state. Publish only after the owner password is
 set. An owner's changed password must survive restarts.
 

@@ -58,5 +58,23 @@ ts serve --bg --https=8447 http://127.0.0.1:13447
 printf 'owned\n' > "${APP_DATA_ROOT}/tailscale-owned"
 printf 'https://%s:8460\n' "${node_name}" > "${APP_DATA_ROOT}/public-url"
 chmod 644 "${APP_DATA_ROOT}/public-url"
+
+# The Meta webhook is the only public path: Funnel on 10000 reaches only the
+# receive-only receiver (it answers /whatsapp and 404s everything else). A
+# tailnet without Funnel permission, or 10000 held by another service, only
+# leaves the webhook pending; the app keeps running.
+webhook_backend=http://127.0.0.1:13481
+webhook_current="$(jq -r --arg key "${node_name}:10000" '.Web[$key].Handlers["/"].Proxy // empty' <<< "${serve_status}")"
+webhook_taken="$(jq -r '.TCP["10000"] != null' <<< "${serve_status}")"
+if [[ "${webhook_taken}" == true && "${webhook_current}" != "${webhook_backend}" ]]; then
+  echo "Dench: Tailscale port 10000 is already assigned to another service; Meta webhook not published" >&2
+elif ! ts funnel --bg --https=10000 "${webhook_backend}" >/dev/null; then
+  echo "Dench: Tailscale Funnel refused port 10000; allow Funnel for this node to receive the Meta webhook" >&2
+fi
+webhook_url_file="${APP_DATA_ROOT}/instance/openbsp/public-webhook-url"
+if [[ -d "${APP_DATA_ROOT}/instance/openbsp" ]]; then
+  printf 'https://%s:10000/whatsapp\n' "${node_name}" > "${webhook_url_file}"
+  chmod 644 "${webhook_url_file}"
+fi
 printf 'ready\n' > "${status_file}"
 echo "Dench ready at https://${node_name}:8460"

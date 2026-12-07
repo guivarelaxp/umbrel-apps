@@ -11,4 +11,5 @@ proxy() { jq -r --arg key "${node_name}:$1" --arg path "$2" '.Web[$key].Handlers
 [[ "$(proxy 8460 /)" == http://127.0.0.1:13460 ]] && ts serve --https=8460 --set-path=/ off
 [[ "$(proxy 8446 /)" == http://127.0.0.1:13446 ]] && ts serve --https=8446 --set-path=/ off
 [[ "$(proxy 8447 /)" == http://127.0.0.1:13447 ]] && ts serve --https=8447 --set-path=/ off
+[[ "$(proxy 10000 /)" == http://127.0.0.1:13481 ]] && ts funnel --https=10000 off
 printf 'stopped\n' > "${APP_DATA_ROOT}/integration-status"
