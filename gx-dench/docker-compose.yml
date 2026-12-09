@@ -1,5 +1,5 @@
 x-dench: &dench
-  image: ghcr.io/guivarelaxp/hermes-dench@sha256:48de94f819f3b90fc24fbd5cc2d4b69b770d65f75adf178b5edd0acd1b1af306
+  image: ghcr.io/guivarelaxp/hermes-dench@sha256:22e5638239034949d8858aff1f29eaa481b65e276f74c3508a22309871cfcf8f
   platform: linux/amd64
   # Umbrel's app user; the hooks own the data folders for it.
   user: "1000:1000"
