@@ -15,7 +15,10 @@ host networking or Tailscale state. Publish only after the owner password is
 set. An owner's changed password must survive restarts.
 
 The `computer` service is the agents' desktop (image `hermes-dench:computer-<commit>`
-from the same GHCR package, pinned by digest). It must stay off the `default`
+from the same GHCR package). Its reference keeps the tag before the digest
+(`hermes-dench:computer-<commit>@sha256:...`) so that `umbrel-apps.sh bump`,
+which rewrites every `hermes-dench@sha256:`, never swaps it for the app image;
+update it by hand only when `docker/computer` changes. It must stay off the `default`
 network (only `computer_control`, internal, and `computer_egress`), keep its
 capability list and `mem_limit`, and keep `computer-homes/` and the control
 token out of the backup. `pre-start` creates the token and the homes folder.

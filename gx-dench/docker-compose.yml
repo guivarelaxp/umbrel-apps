@@ -95,7 +95,7 @@ services:
   # reaches the public internet only: never the app's default network, the LAN
   # or the tailnet. Agents' homes stay outside the Umbrel backup.
   computer:
-    image: ghcr.io/guivarelaxp/hermes-dench@sha256:6f74c80bc7bb025fdbc440b11ed5a37e7f4cf44ac2e29766ff5f4d19f1401577
+    image: ghcr.io/guivarelaxp/hermes-dench:computer-bbee8695b62d0fdecf6f8b6f2508962a46b148b9@sha256:237cd0d9967bf4d25471e816feab0a5d5021c82095aa462bb6f61748139487a6
     platform: linux/amd64
     user: "0:0"
     hostname: dench-computer
