@@ -2,7 +2,7 @@ manifestVersion: 2
 id: gx-dench
 category: developer
 name: Dench
-version: "2026.12.09-4bd68d11"
+version: "2026.12.10-bbee8695"
 tagline: CRM com agentes, WhatsApp e workspace da sua empresa
 description: >-
   Dench reúne CRM, conversas com agentes, Drive, rotinas e o atendimento
@@ -32,6 +32,9 @@ path: ""
 backupIgnore:
   - browser-keys/*
   - data/instance/workspace/.hermes-dench/browser-profiles/*
+  # Pastas dos agentes no computador (logins e arquivos) e a credencial dele.
+  - computer-homes/*
+  - data/instance/computer/*
 defaultUsername: dono@dench.local
 defaultPassword: "${APP_DENCH_OWNER_PASSWORD}"
 deterministicPassword: false

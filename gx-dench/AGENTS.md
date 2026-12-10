@@ -14,6 +14,12 @@ else of Dench is public. Containers get no Docker socket,
 host networking or Tailscale state. Publish only after the owner password is
 set. An owner's changed password must survive restarts.
 
+The `computer` service is the agents' desktop (image `hermes-dench:computer-<commit>`
+from the same GHCR package, pinned by digest). It must stay off the `default`
+network (only `computer_control`, internal, and `computer_egress`), keep its
+capability list and `mem_limit`, and keep `computer-homes/` and the control
+token out of the backup. `pre-start` creates the token and the homes folder.
+
 Validate with `bash -n gx-dench/exports.sh gx-dench/hooks/*`. An image update
 pins the new digest and bumps `version` in both manifests. Verify on the real
 Umbrel: install state, `integration-status`, TLS, owner login, WhatsApp UI,

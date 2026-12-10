@@ -1,5 +1,5 @@
 x-dench: &dench
-  image: ghcr.io/guivarelaxp/hermes-dench@sha256:544ec437844fca314740008b3c0637eae800b8610240d533140defa5589fb05a
+  image: ghcr.io/guivarelaxp/hermes-dench@sha256:36d67a915dfb617857f151915ed4f58fa540d0b135e5e19fae9ab729867b0391
   platform: linux/amd64
   # Umbrel's app user; the hooks own the data folders for it.
   user: "1000:1000"
@@ -25,6 +25,8 @@ x-dench: &dench
     # cifrados, fora do backup do Umbrel (backupIgnore em umbrel-app.yml).
     HERMES_DENCH_SERVER_BROWSER_BACKUP_LAYOUT: "2"
     HERMES_DENCH_BROWSER_KEY_FILE: /browser-keys/browser-profiles.key
+    # Computador dos agentes (serviço computer, rede interna computer_control).
+    HERMES_DENCH_COMPUTER_URL: http://computer:3103
   volumes:
     - ${APP_DATA_ROOT}:/data
     - ${APP_DATA_DIR}/browser-keys:/browser-keys
@@ -79,9 +81,55 @@ services:
       # Receive-only Meta webhook; the post-start hook is the only thing that
       # makes it public (Tailscale Funnel on 10000).
       - "127.0.0.1:13481:5181"
+    # The agents' computer answers only on this internal network.
+    networks: [default, computer_control]
     healthcheck:
       test: ["CMD", "node", "tools/server/health.mjs"]
       interval: 30s
       timeout: 15s
       retries: 3
       start_period: 150s
+
+  # One Linux desktop per agent (Chefe, routines, Bots). Root only to install
+  # its nftables egress rules, then everything drops to unprivileged uids. It
+  # reaches the public internet only: never the app's default network, the LAN
+  # or the tailnet. Agents' homes stay outside the Umbrel backup.
+  computer:
+    image: ghcr.io/guivarelaxp/hermes-dench@sha256:237cd0d9967bf4d25471e816feab0a5d5021c82095aa462bb6f61748139487a6
+    platform: linux/amd64
+    user: "0:0"
+    hostname: dench-computer
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 3g
+    pids_limit: 512
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      COMPUTER_CONTROL_UID: "1000"
+    networks:
+      computer_control:
+        interface_name: denchctl
+      computer_egress:
+        gw_priority: 1
+    volumes:
+      - ${APP_DATA_DIR}/computer-homes:/homes
+      - ${APP_DATA_ROOT}/instance/computer/control.token:/run/secrets/computer-control.token:ro
+    healthcheck:
+      test: ["CMD-SHELL", "setpriv --reuid 1000 --regid 1000 --clear-groups --bounding-set=-all curl -fsS --max-time 2 http://127.0.0.1:3103/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  computer_control:
+    internal: true
+  computer_egress: {}

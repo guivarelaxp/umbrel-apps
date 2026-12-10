@@ -15,6 +15,24 @@ chmod 700 "${APP_DATA_ROOT}"/{home,instance,configuration}
 mkdir -p "${APP_DATA_DIR}/browser-keys"
 chown 1000:1000 "${APP_DATA_DIR}/browser-keys"
 chmod 700 "${APP_DATA_DIR}/browser-keys"
+# Computador dos agentes: credencial de controle (dona: o app, uid 1000) e
+# pastas dos agentes (o entrypoint do computador cria uma por uid).
+computer_state="${APP_DATA_ROOT}/instance/computer"
+mkdir -p "${computer_state}"
+chown 1000:1000 "${computer_state}"
+chmod 700 "${computer_state}"
+computer_token="${computer_state}/control.token"
+if [[ ! -s "${computer_token}" ]]; then
+  tmp="$(mktemp "${computer_state}/.control.token.XXXXXX")"
+  head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "${tmp}"
+  printf '\n' >> "${tmp}"
+  mv -f "${tmp}" "${computer_token}"
+fi
+chown 1000:1000 "${computer_token}"
+chmod 600 "${computer_token}"
+mkdir -p "${APP_DATA_DIR}/computer-homes"
+chown 0:0 "${APP_DATA_DIR}/computer-homes"
+chmod 711 "${APP_DATA_DIR}/computer-homes"
 
 node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
 [[ "${node_name}" == *.ts.net ]] || { echo 'Dench: invalid Tailscale DNS name' >&2; exit 1; }
