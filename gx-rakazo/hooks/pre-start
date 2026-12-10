@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${APP_DATA_ROOT:?Umbrel app data root is required}"
+: "${APP_DATA_DIR:?Umbrel app directory is required}"
+
+# Native hook on the Umbrel host. Only the supervisor container receives the
+# Docker socket; api, worker, web and postgres never get Docker or Tailscale state.
+ts() { docker exec tailscale_web_1 tailscale "$@"; }
+
+mkdir -p "${APP_DATA_ROOT}"/{postgres,appdata,webassets,configuration}
+chown 1000:1000 "${APP_DATA_ROOT}/appdata" "${APP_DATA_ROOT}/webassets"
+chmod 700 "${APP_DATA_ROOT}/configuration"
+
+node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
+[[ "${node_name}" == *.ts.net ]] || { echo 'Rakazo: invalid Tailscale DNS name' >&2; exit 1; }
+public_url="https://${node_name}:8470"
+
+# Written once: private Tailscale origin, closed public signups, and conservative
+# Docker bot-computer limits for a 15 GiB Umbrel host. Later operator edits are kept.
+env_file="${APP_DATA_ROOT}/configuration/app.env"
+if [[ ! -f "${env_file}" ]]; then
+  tmp="$(mktemp "${APP_DATA_ROOT}/configuration/.app.env.XXXXXX")"
+  printf '%s\n' \
+    "WEB_ORIGIN=${public_url}" \
+    "BETTER_AUTH_URL=${public_url}" \
+    "API_URL=${public_url}" \
+    "RAKAZO_HOST=${node_name}" \
+    "RAKAZO_ALLOWED_HOSTS=localhost,127.0.0.1,${node_name}" \
+    "SIGNUPS_ENABLED=false" \
+    "RAKAZO_ADMIN_EMAILS=dono@rakazo.local" \
+    "SANDBOX_PROVIDER=docker" \
+    "RAKAZO_COMPUTER_MEMORY=1536m" \
+    "RAKAZO_COMPUTER_SWAP=0" \
+    "RAKAZO_COMPUTER_CPUS=2" \
+    "RAKAZO_COMPUTER_PIDS_LIMIT=2048" \
+    "SANDBOX_MAX_COMPUTERS_PER_USER=1" \
+    "SANDBOX_MAX_COMPUTERS_PER_SPACE=1" \
+    "SANDBOX_IDLE_MS=900000" > "${tmp}"
+  chmod 600 "${tmp}"
+  mv -f "${tmp}" "${env_file}"
+fi
+
+# Auth cookies and origins were materialized for this Tailscale address.
+# A renamed Tailscale node needs a deliberate migration, never a silent mismatch.
+grep -qxF "WEB_ORIGIN=${public_url}" "${env_file}" || {
+  echo "Rakazo: app.env points to another address than ${public_url}; review it before starting" >&2
+  exit 1
+}
+
+# Compose reads ${APP_DATA_DIR}/rakazo.env (shipped as a placeholder so Umbrel
+# can pull images before this hook runs). Refresh it from the master copy on every start.
+runtime_env="${APP_DATA_DIR}/rakazo.env"
+tmp="$(mktemp "${APP_DATA_DIR}/.rakazo.env.XXXXXX")"
+cat "${env_file}" > "${tmp}"
+chmod 600 "${tmp}"
+mv -f "${tmp}" "${runtime_env}"
+
+# The runtime-rendered manifest carries the initial owner password.
+chmod 600 "${APP_DATA_DIR}/umbrel-app.yml"

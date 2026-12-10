@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${APP_DATA_ROOT:?Umbrel app data root is required}"
+: "${APP_RAKAZO_OWNER_PASSWORD:?Rakazo initial owner password is required}"
+
+ts() { docker exec tailscale_web_1 tailscale "$@"; }
+status_file="${APP_DATA_ROOT}/integration-status"
+printf 'starting\n' > "${status_file}"
+chmod 644 "${status_file}"
+trap 'result=$?; [[ ${result} == 0 ]] || printf "failed\n" > "${status_file}"' EXIT
+
+node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
+[[ "${node_name}" == *.ts.net ]] || { echo 'Rakazo: invalid Tailscale DNS name' >&2; exit 1; }
+
+backend="http://127.0.0.1:13470"
+serve_status="$(ts serve status --json)"
+current="$(jq -r --arg key "${node_name}:8470" '.Web[$key].Handlers["/"].Proxy // empty' <<< "${serve_status}")"
+taken="$(jq -r '.TCP["8470"] != null' <<< "${serve_status}")"
+if [[ "${taken}" == true && "${current}" != "${backend}" ]]; then
+  echo "Rakazo: Tailscale HTTPS port 8470 is already assigned to another service" >&2
+  exit 1
+fi
+
+ready=false
+for attempt in $(seq 1 300); do
+  api_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gx-rakazo_api_1 2>/dev/null || true)"
+  if [[ "${api_health}" == "healthy" ]] && curl --fail --silent --max-time 3 "${backend}/" >/dev/null; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
+[[ "${ready}" == true ]] || { echo 'Rakazo: health timeout' >&2; exit 1; }
+
+# Bootstrap the initial verified owner account once. Later starts never reset a
+# password the owner changed in Rakazo; Umbrel keeps showing the initial one.
+marker="${APP_DATA_ROOT}/owner-password-initialized"
+if [[ ! -f "${marker}" ]]; then
+  printf '%s\n' "${APP_RAKAZO_OWNER_PASSWORD}" | \
+    docker exec -i -w /app/apps/api gx-rakazo_api_1 \
+    sh -ec 'IFS= read -r OWNER_PASSWORD; export OWNER_EMAIL="dono@rakazo.local" OWNER_PASSWORD; exec node --enable-source-maps dist/cli/bootstrap-owner.js' >/dev/null
+  touch "${marker}"
+fi
+
+# Published only after the owner account exists, so no tailnet peer sees an
+# uninitialized first boot. Other Serve handlers (Umbrel panel on 443, Dench,
+# Fleet) are left untouched.
+ts serve --bg --https=8470 "${backend}"
+printf 'owned\n' > "${APP_DATA_ROOT}/tailscale-owned"
+printf 'https://%s:8470\n' "${node_name}" > "${APP_DATA_ROOT}/public-url"
+chmod 644 "${APP_DATA_ROOT}/public-url"
+printf 'ready\n' > "${status_file}"
+echo "Rakazo ready at https://${node_name}:8470"

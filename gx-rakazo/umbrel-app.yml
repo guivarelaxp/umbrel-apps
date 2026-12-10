@@ -1,0 +1,41 @@
+manifestVersion: 2
+id: gx-rakazo
+category: ai
+name: Rakazo
+version: "0.23.0-umbrel.1"
+tagline: Time de bots de IA self-hosted com computador próprio na web
+description: >-
+  Rakazo é uma plataforma open-source de bots de IA com memória, rotinas,
+  páginas compartilháveis, integrações (MCP, OpenAPI, Composio, Pipedream) e
+  computadores Docker dedicados, acessível pelo navegador.
+
+
+  O app usa o Tailscale que já está neste Umbrel para HTTPS privado na porta
+  8470: abra o Rakazo conectado à sua tailnet. Nada é publicado na internet.
+
+
+  A conta do dono (dono@rakazo.local) é criada automaticamente no primeiro
+  início, com a senha exibida pelo Umbrel, e cadastros públicos ficam
+  desativados. Troque a senha após o primeiro login; a troca sobrevive a
+  reinícios.
+
+
+  Os computadores locais dos bots rodam em containers Docker limitados a
+  1,5 GiB de RAM e 1 computador ativo por vez para conviver com outros apps
+  no Umbrel de 15 GiB. Evite rodar VMs do Machines simultaneamente.
+developer: Rakazo
+website: https://rakazo.com
+repo: https://github.com/guivarelaxp/rakazo
+support: https://github.com/guivarelaxp/umbrel-apps/issues
+icon: https://raw.githubusercontent.com/guivarelaxp/umbrel-apps/main/gx-rakazo/icon.svg
+dependencies:
+  - tailscale
+port: 8470
+requiresHttps: true
+gallery: []
+path: ""
+defaultUsername: dono@rakazo.local
+defaultPassword: ""
+deterministicPassword: false
+submitter: guivarelaxp
+submission: https://github.com/guivarelaxp/umbrel-apps

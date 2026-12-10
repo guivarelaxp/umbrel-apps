@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${APP_DATA_ROOT:?Umbrel app data root is required}"
+[[ -f "${APP_DATA_ROOT}/tailscale-owned" ]] || exit 0
+
+ts() { docker exec tailscale_web_1 tailscale "$@"; }
+node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".")')"
+serve_status="$(ts serve status --json)"
+current="$(jq -r --arg key "${node_name}:8470" '.Web[$key].Handlers["/"].Proxy // empty' <<< "${serve_status}")"
+
+# Remove only the mapping that still points to this app's own backend.
+if [[ "${current}" == http://127.0.0.1:13470 ]]; then
+  ts serve --https=8470 --set-path=/ off
+fi
+printf 'stopped\n' > "${APP_DATA_ROOT}/integration-status"
