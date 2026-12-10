@@ -11,10 +11,6 @@ ts() { docker exec tailscale_web_1 tailscale "$@"; }
 mkdir -p "${APP_DATA_ROOT}"/{home,instance,configuration}
 chown 1000:1000 "${APP_DATA_ROOT}" "${APP_DATA_ROOT}"/{home,instance,configuration}
 chmod 700 "${APP_DATA_ROOT}"/{home,instance,configuration}
-# Navegador: chave dos perfis separada dos dados e fora do backup.
-mkdir -p "${APP_DATA_DIR}/browser-keys"
-chown 1000:1000 "${APP_DATA_DIR}/browser-keys"
-chmod 700 "${APP_DATA_DIR}/browser-keys"
 # Computador dos agentes: credencial de controle (dona: o app, uid 1000) e
 # pastas dos agentes (o entrypoint do computador cria uma por uid).
 computer_state="${APP_DATA_ROOT}/instance/computer"

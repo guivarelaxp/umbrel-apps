@@ -21,15 +21,12 @@ x-dench: &dench
     # Nunca pedir reenvio de midia ao celular: cada pedido vira notificacao de
     # sincronizacao no aparelho (loop de 120/h observado em 2026-12-05).
     WHATSAPP_MEDIA_REUPLOAD_PER_HOUR: "0"
-    # Navegador: a chave dos perfis fica fora de /data e, junto com os perfis
-    # cifrados, fora do backup do Umbrel (backupIgnore em umbrel-app.yml).
+    # Formato do backup do servidor (deixa de fora os dados do navegador antigo).
     HERMES_DENCH_SERVER_BROWSER_BACKUP_LAYOUT: "2"
-    HERMES_DENCH_BROWSER_KEY_FILE: /browser-keys/browser-profiles.key
     # Computador dos agentes (serviço computer, rede interna computer_control).
     HERMES_DENCH_COMPUTER_URL: http://computer:3103
   volumes:
     - ${APP_DATA_ROOT}:/data
-    - ${APP_DATA_DIR}/browser-keys:/browser-keys
   logging:
     driver: json-file
     options:
@@ -95,7 +92,7 @@ services:
   # reaches the public internet only: never the app's default network, the LAN
   # or the tailnet. Agents' homes stay outside the Umbrel backup.
   computer:
-    image: ghcr.io/guivarelaxp/hermes-dench:computer-bbee8695b62d0fdecf6f8b6f2508962a46b148b9@sha256:237cd0d9967bf4d25471e816feab0a5d5021c82095aa462bb6f61748139487a6
+    image: ghcr.io/guivarelaxp/hermes-dench:computer-d26a349ed868853c2c9bacf1bd09dcee7d2a970f@sha256:3788430ad066ef1a190f20bda5215cfe3e9cade502139a0f7f40ab99eb00e80e
     platform: linux/amd64
     user: "0:0"
     hostname: dench-computer
