@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${APP_DATA_ROOT:?}"
+cd "$APP_DATA_ROOT"
+[[ -d integration && ! -L integration ]]
+exec 9>integration/lock
+target=http://127.0.0.1:13480
+marker=integration/owned
+ts() { timeout 8 docker exec tailscale_web_1 tailscale "$@"; }
+dns() { ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(test("^[a-z0-9][a-z0-9-]{0,62}[.][a-z0-9][a-z0-9-]{0,62}[.]ts[.]net$"))'; }
+conflict() { echo 'Boppy cannot verify exclusive ownership of HTTPS port 8480.' >&2; exit 1; }
+inspect() {
+  ts serve status --json | jq -er --arg key "$host" --arg proxy "$target" '
+    def occupied: .. | objects | keys[] | select(test("(^|:)8480$"));
+    if type != "object" then "conflict"
+    elif ([.AllowFunnel, .Foreground, .Services] | map(occupied) | length) != 0 then "conflict"
+    elif ([occupied] | length) == 0 then "empty"
+    elif .TCP["8480"] == {"HTTPS":true} and
+      (.Web | with_entries(select(.key | endswith(":8480")))) ==
+      {($key):{"Handlers":{"/":{"Proxy":$proxy}}}} and ([occupied] | length) == 2 then "ours"
+    else "conflict" end'
+}
+owned() { [[ -f "$marker" && ! -L "$marker" && "$(< "$marker")" == "$host $target" ]]; }
+
+# This short lease prevents an old hostname from remaining usable after a DNS
+# change, loss of the Serve mapping or termination of the read-only observer.
+if [[ "${1:-}" == --watch ]]; then
+  while true; do
+    flock -x 9
+    [[ -f integration/generation && "$(<integration/generation)" == "$2" ]] || exit 0
+    if ! node="$(dns)"; then rm -f integration/origin; exit 0; fi
+    host="$node:8480"
+    if ! owned || [[ "$(inspect)" != ours ]]; then rm -f integration/origin; exit 0; fi
+    touch -c integration/origin
+    flock -u 9
+    sleep 15
+  done
+fi
+flock -x 9
+[[ -z "${1:-}" || "$1" == --stop ]] || exit 1
+rm -f integration/origin integration/generation
+
+if [[ "${1:-}" == --stop ]]; then
+  [[ -f "$marker" ]] || exit 0
+  host="$(dns):8480"
+  owned || conflict
+  case "$(inspect)" in
+    empty) ;;
+    ours) ts serve --https=8480 --set-path=/ off ;;
+    *) conflict ;;
+  esac
+  rm -f "$marker"
+  exit 0
+fi
+
+[[ "${APP_BOPPY_INSTALL:-}" =~ ^[a-f0-9]{64}$ ]] || exit 1
+host="$(dns):8480"
+challenge="$(openssl rand -hex 32)"
+proof="$(printf '%s:%s' "$challenge" "$APP_BOPPY_INSTALL" | sha256sum)"
+ready=false
+for ((i=0; i<90; i++)); do
+  if response="$(curl --noproxy '*' -fsS --max-time 3 -H "X-Boppy-Challenge: $challenge" "$target/api/health")"; then
+    jq -e '.bops == true and .protected == true' <<<"$response" >/dev/null || exit 1
+    [[ "$(jq -er .proof <<<"$response")" == "${proof%% *}" ]] || exit 1
+    ready=true
+    break
+  fi
+  sleep 2
+done
+[[ "$ready" == true ]] || { echo 'Boppy protected health check failed.' >&2; exit 1; }
+[[ "$(dns):8480" == "$host" ]] || conflict
+case "$(inspect)" in
+  empty)
+    ts serve --bg --https=8480 "$target"
+    [[ "$(inspect)" == ours ]] || conflict
+    printf '%s\n' "$host $target" >"$marker"
+    ;;
+  ours) owned || conflict ;;
+  *) conflict ;;
+esac
+[[ "$(dns):8480" == "$host" ]] || conflict
+printf 'https://%s\n' "$host" >integration/origin.new
+chmod 644 integration/origin.new
+mv -f integration/origin.new integration/origin
+generation="$(openssl rand -hex 16)"
+printf '%s\n' "$generation" >integration/generation
+nohup env -i PATH="$PATH" APP_DATA_ROOT="$APP_DATA_ROOT" "${APP_DATA_DIR:?}/hooks/post-start" --watch "$generation" \
+  9>&- </dev/null >/dev/null 2>&1 &
+echo "Boppy ready at https://$host"

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${APP_DATA_ROOT:?}" "${APP_DATA_DIR:?}"
+umask 077
+cd "$APP_DATA_ROOT"
+for path in app postgres integration; do
+  [[ ! -L "$path" ]]
+  mkdir -p "$path"
+done
+chmod 755 integration
+rm -f integration/origin integration/generation
+chown 1000:1000 "$APP_DATA_ROOT/app"
+chmod 700 app
+[[ -f "$APP_DATA_DIR/umbrel-app.yml" && ! -L "$APP_DATA_DIR/umbrel-app.yml" ]]
+chmod 600 "$APP_DATA_DIR/umbrel-app.yml"

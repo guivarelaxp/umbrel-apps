@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="Boppy">
+  <rect width="40" height="40" rx="11" fill="#191918"/>
+  <path fill="#e9ff3b" fill-rule="evenodd" d="M10 7h12a7 7 0 0 1 4 12.75A7 7 0 0 1 23 33H10zm7 6v5h4a2.5 2.5 0 0 0 0-5zm0 10v5h5a2.5 2.5 0 0 0 0-5z"/>
+  <circle cx="32" cy="8" r="2.5" fill="#fff"/>
+</svg>

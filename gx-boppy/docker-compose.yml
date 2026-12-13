@@ -1,0 +1,69 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: gx-boppy_app_1
+      APP_PORT: 3211
+
+  postgres:
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    environment:
+      POSTGRES_DB: boppy
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${APP_BOPPY_ADMIN:?}
+    volumes:
+      - "${APP_DATA_ROOT:?}/postgres:/var/lib/postgresql"
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "boppy"]
+      interval: 5s
+      retries: 20
+      timeout: 3s
+    restart: unless-stopped
+
+  db-init:
+    image: ghcr.io/guilhermexp/boppy@sha256:63372c03ec0c2854f0de7d2be6958d455843f5aeb6bc792c2f4c45072571251e
+    healthcheck:
+      disable: true
+    entrypoint: ["/bin/sh", "/app/infra/compose/init-postgres.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: boppy
+      POSTGRES_PASSWORD: ${APP_BOPPY_ADMIN:?}
+      BOPS_DB_PASSWORD: ${APP_BOPPY_DB:?}
+    networks: [storage]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    image: ghcr.io/guilhermexp/boppy@sha256:63372c03ec0c2854f0de7d2be6958d455843f5aeb6bc792c2f4c45072571251e
+    user: "1000:1000"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    ports:
+      - "127.0.0.1:13480:3210"
+    networks: [default, storage]
+    environment:
+      BOPS_UMBREL: "1"
+      BOPS_DATABASE_URL: postgres://bops_app:${APP_BOPPY_DB:?}@postgres:5432/boppy
+      BOPS_VAULT_KEY: ${APP_BOPPY_VAULT:?}
+      BOPS_INSTALL_PASSWORD: ${APP_BOPPY_INSTALL:?}
+      BOPS_PROFILE_ID: owner
+      BOPS_WACRM: "on"
+      BOPS_SELF_HOSTED: "1"
+      BOPS_WEB_FRONT_DOOR: "1"
+      HOSTNAME: 0.0.0.0
+      PORT: "3210"
+    volumes:
+      - "${APP_DATA_ROOT:?}/app:/data"
+      - "${APP_DATA_ROOT:?}/integration:/run/boppy:ro"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+networks:
+  storage:
+    internal: true
