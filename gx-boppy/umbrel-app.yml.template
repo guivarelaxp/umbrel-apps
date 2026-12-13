@@ -2,7 +2,7 @@ manifestVersion: 2
 id: gx-boppy
 category: productivity
 name: Boppy
-version: "2026.12.13-a8247165"
+version: "2026.12.13-ac754cf7"
 tagline: Organize sua equipe de bots e o atendimento pelo WhatsApp
 description: >-
   Boppy reúne conversas, rotinas e CRM WhatsApp. O banco PostgreSQL 18 e
@@ -16,7 +16,7 @@ description: >-
   do seu projeto. A senha de configuração do Umbrel serve uma única vez.
   Depois, entre pelo WorkOS com o e-mail do dono.
 releaseNotes: >-
-  Edição 2026.12.13-a8247165 com acesso HTTPS privado, login WorkOS, CRM WhatsApp e computador integrado.
+  Edição 2026.12.13-ac754cf7 com acesso HTTPS privado, login WorkOS, CRM WhatsApp e computador integrado.
   Faça uma cópia consistente dos dados antes de atualizar.
 developer: Guilherme Apps
 website: https://github.com/guivarelaxp/umbrel-apps
