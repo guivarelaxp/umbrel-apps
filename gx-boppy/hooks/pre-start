@@ -2,14 +2,19 @@
 set -euo pipefail
 : "${APP_DATA_ROOT:?}" "${APP_DATA_DIR:?}"
 umask 077
+# On a fresh install the package has no data/ directory yet. Create it
+# before Compose can make root-owned bind sources on the first start.
+if [[ ! -d "$APP_DATA_ROOT" ]]; then
+  mkdir -m 0755 -- "$APP_DATA_ROOT"
+fi
 cd "$APP_DATA_ROOT"
-for path in app postgres integration; do
+for path in app postgres integration desktop; do
   [[ ! -L "$path" ]]
   mkdir -p "$path"
 done
 chmod 755 integration
 rm -f integration/origin integration/generation
 chown 1000:1000 "$APP_DATA_ROOT/app"
-chmod 700 app
+chmod 700 app desktop
 [[ -f "$APP_DATA_DIR/umbrel-app.yml" && ! -L "$APP_DATA_DIR/umbrel-app.yml" ]]
 chmod 600 "$APP_DATA_DIR/umbrel-app.yml"

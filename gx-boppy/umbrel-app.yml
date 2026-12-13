@@ -2,12 +2,13 @@ manifestVersion: 2
 id: gx-boppy
 category: productivity
 name: Boppy
-version: "2026.12.13-cfb472f9"
+version: "2026.12.13-a8247165"
 tagline: Organize sua equipe de bots e o atendimento pelo WhatsApp
 description: >-
   Boppy reúne conversas, rotinas e CRM WhatsApp. O banco PostgreSQL 18 e
   o gateway OpenWA guardam os dados nesta instalação. A edição para Umbrel
-  não oferece computadores Docker locais.
+  inclui um computador Linux compartilhado com Chromium e quatro telas.
+  Reserve 2 CPUs e 2 GiB de RAM para o computador, além dos recursos do app e do banco.
 
 
   Conecte-se à Tailscale e abra o link HTTPS indicado no painel. Para o
@@ -15,7 +16,7 @@ description: >-
   do seu projeto. A senha de configuração do Umbrel serve uma única vez.
   Depois, entre pelo WorkOS com o e-mail do dono.
 releaseNotes: >-
-  Edição 2026.12.13-cfb472f9 com acesso HTTPS privado, login WorkOS e CRM WhatsApp.
+  Edição 2026.12.13-a8247165 com acesso HTTPS privado, login WorkOS, CRM WhatsApp e computador integrado.
   Faça uma cópia consistente dos dados antes de atualizar.
 developer: Guilherme Apps
 website: https://github.com/guivarelaxp/umbrel-apps

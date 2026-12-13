@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
 
   db-init:
-    image: ghcr.io/guilhermexp/boppy@sha256:63372c03ec0c2854f0de7d2be6958d455843f5aeb6bc792c2f4c45072571251e
+    image: ghcr.io/guilhermexp/boppy@sha256:3beaf1aa1d6cba40515e9336025f7d83bef09221f1713956c50d254c9e59a9d7
     healthcheck:
       disable: true
     entrypoint: ["/bin/sh", "/app/infra/compose/init-postgres.sh"]
@@ -36,19 +36,26 @@ services:
         condition: service_healthy
 
   app:
-    image: ghcr.io/guilhermexp/boppy@sha256:63372c03ec0c2854f0de7d2be6958d455843f5aeb6bc792c2f4c45072571251e
+    image: ghcr.io/guilhermexp/boppy@sha256:3beaf1aa1d6cba40515e9336025f7d83bef09221f1713956c50d254c9e59a9d7
     user: "1000:1000"
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     ports:
       - "127.0.0.1:13480:3210"
-    networks: [default, storage]
+    networks:
+      default:
+        gw_priority: 1
+      storage: {}
+      desktop: {}
     environment:
       BOPS_UMBREL: "1"
       BOPS_DATABASE_URL: postgres://bops_app:${APP_BOPPY_DB:?}@postgres:5432/boppy
       BOPS_VAULT_KEY: ${APP_BOPPY_VAULT:?}
       BOPS_INSTALL_PASSWORD: ${APP_BOPPY_INSTALL:?}
       BOPS_PROFILE_ID: owner
+      BOPS_SUPERVISOR_URL: http://boppy-desktop:8787
+      BOPS_SUPERVISOR_TOKEN: ${APP_BOPPY_DESKTOP:?}
+      BOPS_SCREEN_PROXY_SECRET: ${APP_BOPPY_SCREEN:?}
       BOPS_WACRM: "on"
       BOPS_SELF_HOSTED: "1"
       BOPS_WEB_FRONT_DOOR: "1"
@@ -64,6 +71,24 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     stop_grace_period: 30s
+  boppy-desktop:
+    image: ghcr.io/guilhermexp/boppy@sha256:78f41cf30f2771f8b0eefc01691ebde948dd1e9ccd64226ffcce3fb9a7be7567
+    command: ["/usr/local/bin/bops-umbrel-start"]
+    environment:
+      BOPS_SUPERVISOR_TOKEN: ${APP_BOPPY_DESKTOP:?}
+    networks: [desktop]
+    volumes:
+      - "${APP_DATA_ROOT:?}/desktop:/data-computer"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    shm_size: 512m
+    pids_limit: 1024
+    restart: unless-stopped
+    stop_grace_period: 30s
 networks:
+  desktop: {}
   storage:
     internal: true
