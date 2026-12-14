@@ -40,6 +40,14 @@ password changed in Dench, so Umbrel's shown password may become outdated.
 
 `data/integration-status` must say `ready`; `data/public-url` gives the address.
 
+## Optional web telemetry
+
+Only the app mounts `observability/` read-only at `/run/secrets`. To opt in,
+provision `observability/dench-datacat.key` privately on the host (UID 1000,
+mode 0600) and restart the app. The directory is excluded from backups.
+Without the key the web server runs without exporting telemetry. To disable
+collection, move the key out of the directory and restart the app.
+
 ## Updates and backups
 
 An update pins a new image digest here and bumps the version. Umbrel stops the

@@ -1,5 +1,5 @@
 x-dench: &dench
-  image: ghcr.io/guivarelaxp/hermes-dench@sha256:6306ba072935606782dce4c0c0705d3a6354ca6519ebf5f891f9999147b47d9c
+  image: ghcr.io/guivarelaxp/hermes-dench@sha256:e8365e75d64893521401100585a13d8e2c447eda5f8b516a36d9fcc3f1247ff0
   platform: linux/amd64
   # Umbrel's app user; the hooks own the data folders for it.
   user: "1000:1000"
@@ -62,6 +62,9 @@ services:
 
   app:
     <<: *dench
+    volumes:
+      - ${APP_DATA_ROOT}:/data
+      - ${APP_DATA_DIR}/observability:/run/secrets:ro
     restart: unless-stopped
     stop_grace_period: 240s
     pids_limit: 2048
@@ -92,7 +95,7 @@ services:
   # reaches the public internet only: never the app's default network, the LAN
   # or the tailnet. Agents' homes stay outside the Umbrel backup.
   computer:
-    image: ghcr.io/guivarelaxp/hermes-dench:computer-1242f64ab43b54b70694aeed6410d43b84b98cb9@sha256:9b6c627f506bf351c7276a0838fd32c9e50a612fbf66feb871ec62f6a18d9a70
+    image: ghcr.io/guivarelaxp/hermes-dench:computer-aeaefa928c84ab395e842ef3c8efd5f723e2e432@sha256:935c9d4ca0271c15cdf5dbdf2c318bd129383e0ed4368d5fd3dde950dd547273
     platform: linux/amd64
     user: "0:0"
     hostname: dench-computer

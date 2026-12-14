@@ -30,6 +30,13 @@ mkdir -p "${APP_DATA_DIR}/computer-homes"
 chown 0:0 "${APP_DATA_DIR}/computer-homes"
 chmod 711 "${APP_DATA_DIR}/computer-homes"
 
+# Optional read-only mount. Do not generate a key or overwrite a provisioned one.
+telemetry="${APP_DATA_DIR}/observability"
+[[ ! -L "$telemetry" ]] || exit 1
+if [[ ! -d "$telemetry" ]]; then
+  install -d -m 0700 -o 1000 -g 1000 "$telemetry"
+fi
+
 node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
 [[ "${node_name}" == *.ts.net ]] || { echo 'Dench: invalid Tailscale DNS name' >&2; exit 1; }
 public_url="https://${node_name}:8460"
