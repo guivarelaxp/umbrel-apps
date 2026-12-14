@@ -21,7 +21,7 @@ services:
     restart: unless-stopped
 
   db-init:
-    image: ghcr.io/guilhermexp/boppy@sha256:fc8376f95ee561d4b21116f8b1be1ad652429aa84b55477d38e5083ae2752dbb
+    image: ghcr.io/guilhermexp/boppy@sha256:181f19ba250e1e31a637a82872faa9206cf93d7477c190debb30dc4084ddd56e
     healthcheck:
       disable: true
     entrypoint: ["/bin/sh", "/app/infra/compose/init-postgres.sh"]
@@ -36,7 +36,7 @@ services:
         condition: service_healthy
 
   app:
-    image: ghcr.io/guilhermexp/boppy@sha256:fc8376f95ee561d4b21116f8b1be1ad652429aa84b55477d38e5083ae2752dbb
+    image: ghcr.io/guilhermexp/boppy@sha256:181f19ba250e1e31a637a82872faa9206cf93d7477c190debb30dc4084ddd56e
     user: "1000:1000"
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -72,7 +72,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
   boppy-desktop:
-    image: ghcr.io/guilhermexp/boppy@sha256:a55f2b32208eed1ee15dae60b9bf5dc804aa85381ea741ec6a51d47c02f97de1
+    image: ghcr.io/guilhermexp/boppy@sha256:0162c0ccaf270a8b339182d4067219e14de70caa1312166d3d2668e11ccfb9b2
     command: ["/usr/local/bin/bops-umbrel-start"]
     environment:
       BOPS_SUPERVISOR_TOKEN: ${APP_BOPPY_DESKTOP:?}
