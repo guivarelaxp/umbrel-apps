@@ -45,20 +45,29 @@ services:
   # WhatsApp stack (Postgres, PostgREST, functions); later starts, including
   # after an image update, apply only new WhatsApp migrations through the
   # canonical ledger. A failure keeps the app down instead of starting on an
-  # unknown schema.
+  # unknown schema. The first start of each version first copies and verifies all
+  # of data/ into snapshots/, which only this service mounts; without that copy
+  # nothing migrates. `confirm` comes after the migrations, so a failed one is
+  # retried without replacing the good copy. Needs an image that has
+  # tools/server/pre-migrate-snapshot.mjs (see README, Updates and backups).
   whatsapp-init:
     <<: *dench
+    volumes:
+      - ${APP_DATA_ROOT}:/data
+      - ${APP_DATA_DIR}/snapshots:/snapshots
     restart: "no"
     command:
       - sh
       - -ec
       - |
+        node tools/server/pre-migrate-snapshot.mjs take
         if [ -f /data/instance/whatsapp-native/server-install.json ]; then
           node tools/server/whatsapp-install.mjs prepare-functions
           node tools/server/whatsapp-install.mjs migrate
         else
           node tools/server/whatsapp-install.mjs
         fi
+        node tools/server/pre-migrate-snapshot.mjs confirm
 
   app:
     <<: *dench

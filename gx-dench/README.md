@@ -27,14 +27,16 @@ password changed in Dench, so Umbrel's shown password may become outdated.
 
 ## Start sequence
 
-1. `pre-start` creates `data/{home,instance,configuration}` for UID 1000 and,
+1. `pre-start` creates `data/{home,instance,configuration}` and `snapshots/` for UID 1000 and,
    once, `configuration/app.env` (login, audit, owner, public URL). It refuses
    to start if the Tailscale address no longer matches that file, and copies it
    to `dench.env`, the file Compose reads. `dench.env` ships empty because
    Umbrel pulls images before any hook runs; never edit it, edit the master.
-2. `whatsapp-init` (same image, app stopped) installs the WhatsApp stack on the
-   first start; afterwards it prepares the functions cache and applies only new
-   WhatsApp migrations through the canonical ledger. Failure keeps Dench down.
+2. `whatsapp-init` (same image, app stopped) copies the data when the version is
+   new, then installs the WhatsApp stack on the first start; afterwards it
+   prepares the functions cache and applies only new WhatsApp migrations through
+   the canonical ledger. It records the version only after that. Failure keeps
+   Dench down.
 3. `app` starts the supervisor; `post-start` waits for `/api/system/health`,
    sets the owner password once and publishes the Tailscale ports.
 
@@ -51,14 +53,48 @@ collection, move the key out of the directory and restart the app.
 ## Updates and backups
 
 An update pins a new image digest here and bumps the version. Umbrel stops the
-app, pulls the image and starts it, so `whatsapp-init` migrates before the new
-version runs. There is no automatic rollback after a migration and no snapshot
-is taken by this package: back up the app data (stopped app) before updating.
+app, pulls the image and starts it. On the first start of each version,
+`whatsapp-init` copies and verifies all of `data/` before migrating:
+
+- The copy always holds `instance/`, `configuration/` (`app.env`) and `home/`
+  (CLI logins): the previous version needs the three to run again. Left out:
+  rebuildable caches, the computer credential, and the files the hooks rewrite
+  on every start. `computer-homes/` is outside `data/` and is not copied.
+- Copies live in `snapshots/`, private to UID 1000, mounted only by
+  `whatsapp-init` and ignored by the Umbrel backup. The 3 newest are kept, plus
+  any with a `.keep` file inside; the oldest goes only after the new one is
+  verified, so an update briefly needs room for 4.
+- No verified copy, no update: with too little space (data size plus 512 MiB),
+  the app or the database still running, or a failed check, nothing migrates and
+  the app stays down. `docker logs gx-dench_whatsapp-init_1` says why. Data and
+  earlier copies stay untouched.
+- If a migration fails, the next start reuses the copy already made. A restart
+  of the same version and a fresh install make none.
+
+There is no automatic rollback. To go back, follow "Voltar para uma cópia no
+Umbrel" in `docs/SERVER_DEPLOYMENT.md` of the Dench repository: restore a copy
+into an empty folder, swap the folders, and put back the whole previous
+`docker-compose.yml`, not only its digest.
+
+The copies share the disk with the data. They do not replace an external backup.
 Uninstalling deletes app data.
+
+## Publishing order
+
+`whatsapp-init` calls `tools/server/pre-migrate-snapshot.mjs`, which images up to
+`84d6d709` do not have; with one of them the app does not start.
+
+1. Merge the Dench change and let `Imagem do servidor` publish the image.
+2. Check that the image has the command:
+   `docker run --rm --entrypoint ls <image> tools/server/pre-migrate-snapshot.mjs`.
+3. Merge this package together with the new digest and `version`, in one commit.
+   Never merge it alone: a new install would pair it with the old image.
+
+Before the first update, compare the size of `data/` with the free disk space.
 
 ## Limits
 
-The Linux server controller (`deploy-server.mjs`: systemd timers, snapshot
-before migration, update from Settings) is not used here; Settings ›
+The Linux server controller (`deploy-server.mjs`: systemd timers, update from
+Settings) is not used here; Settings ›
 Atualizações shows the updater as not installed. WhatsApp Web devices are
 paired by QR inside Dench.

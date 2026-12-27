@@ -23,7 +23,15 @@ network (only `computer_control`, internal, and `computer_egress`), keep its
 capability list and `mem_limit`, and keep `computer-homes/` and the control
 token out of the backup. `pre-start` creates the token and the homes folder.
 
-Validate with `bash -n gx-dench/exports.sh gx-dench/hooks/*`. An image update
+`whatsapp-init` runs `pre-migrate-snapshot.mjs take` before anything that
+migrates and `confirm` after it; keep that order, and keep `snapshots/` mounted
+only there, outside `data/` and in `backupIgnore`. A hook that starts writing a
+new file inside `data/` can make the copy fail or be unreadable to UID 1000: add
+it to `EXCLUDES` in that command, or give it to UID 1000. Package and image are
+published together (README, Publishing order).
+
+Validate with `bash -n gx-dench/exports.sh gx-dench/hooks/*`
+and `docker compose config`. An image update
 pins the new digest and bumps `version` in both manifests. Verify on the real
 Umbrel: install state, `integration-status`, TLS, owner login, WhatsApp UI,
 app-only restart. Never uninstall to debug: it deletes app data.

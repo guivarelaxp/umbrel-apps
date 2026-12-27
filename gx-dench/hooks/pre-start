@@ -30,6 +30,15 @@ mkdir -p "${APP_DATA_DIR}/computer-homes"
 chown 0:0 "${APP_DATA_DIR}/computer-homes"
 chmod 711 "${APP_DATA_DIR}/computer-homes"
 
+# Copies taken by whatsapp-init before a new version migrates; only it mounts them.
+snapshots="${APP_DATA_DIR}/snapshots"
+[[ ! -L "$snapshots" ]] || { echo 'Dench: snapshots must be a real folder' >&2; exit 1; }
+install -d -m 0700 -o 1000 -g 1000 "$snapshots"
+# post-start runs as root with umask 077; the copy (uid 1000) must read this
+# marker, or a restored instance would get the owner's initial password again.
+owner_marker="${APP_DATA_ROOT}/owner-password-initialized"
+if [[ -f "$owner_marker" && ! -L "$owner_marker" ]]; then chown 1000:1000 "$owner_marker"; fi
+
 # Optional read-only mount. Do not generate a key or overwrite a provisioned one.
 telemetry="${APP_DATA_DIR}/observability"
 [[ ! -L "$telemetry" ]] || exit 1

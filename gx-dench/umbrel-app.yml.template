@@ -36,6 +36,8 @@ backupIgnore:
   - observability/*
   - computer-homes/*
   - data/instance/computer/*
+  # Cópias feitas antes de cada atualização: têm o tamanho dos dados e ficam só neste disco.
+  - snapshots/*
 defaultUsername: dono@dench.local
 defaultPassword: "${APP_DENCH_OWNER_PASSWORD}"
 deterministicPassword: false
