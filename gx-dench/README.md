@@ -61,12 +61,16 @@ app, pulls the image and starts it. On the first start of each version,
   on every start. `computer-homes/` is outside `data/` and is not copied.
 - Copies live in `snapshots/`, private to UID 1000, mounted only by
   `whatsapp-init` and ignored by the Umbrel backup. 3 are kept, plus any with a
-  `.keep` file inside; one goes only after the new one is verified, so an update
-  briefly needs room for 4.
+  `.keep` file inside; one goes only after the new one is verified.
+- Room: each copy takes about as much as `data/`. An update briefly holds 4, or 5
+  when the previous update left a `maybe-migrated` copy (see below), so plan for
+  5 times `data/` besides the data itself. Copies with `.keep`, damaged ones and
+  ones with foreign files inside never go by themselves and come on top.
 - A version counts as good only after the container's health check passes and the
   app finished its own migrations; nobody has to open Dench. One of the 3 copies
-  is always the newest made from a good version, however many versions fail after
-  it. `list` shows it as `"origin":"healthy"`.
+  is always the newest made from a good version or from one that did not have this
+  command yet, however many versions fail after it. `list` shows them as
+  `"origin":"healthy"` and `"origin":"unrecorded"`.
 - No verified copy, no update: with too little space (data size plus 512 MiB),
   the app or the database still running, or a failed check, nothing migrates and
   the app stays down. `docker logs gx-dench_whatsapp-init_1` says why. Data and
