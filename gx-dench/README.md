@@ -35,8 +35,7 @@ password changed in Dench, so Umbrel's shown password may become outdated.
 2. `whatsapp-init` (same image, app stopped) copies the data when the version is
    new, then installs the WhatsApp stack on the first start; afterwards it
    prepares the functions cache and applies only new WhatsApp migrations through
-   the canonical ledger. It records the version only after that. Failure keeps
-   Dench down.
+   the canonical ledger. Failure keeps Dench down.
 3. `app` starts the supervisor; `post-start` waits for `/api/system/health`,
    sets the owner password once and publishes the Tailscale ports.
 
@@ -61,15 +60,23 @@ app, pulls the image and starts it. On the first start of each version,
   rebuildable caches, the computer credential, and the files the hooks rewrite
   on every start. `computer-homes/` is outside `data/` and is not copied.
 - Copies live in `snapshots/`, private to UID 1000, mounted only by
-  `whatsapp-init` and ignored by the Umbrel backup. The 3 newest are kept, plus
-  any with a `.keep` file inside; the oldest goes only after the new one is
-  verified, so an update briefly needs room for 4.
+  `whatsapp-init` and ignored by the Umbrel backup. 3 are kept, plus any with a
+  `.keep` file inside; one goes only after the new one is verified, so an update
+  briefly needs room for 4.
+- A version counts as good only after the container's health check passes and the
+  app finished its own migrations; nobody has to open Dench. One of the 3 copies
+  is always the newest made from a good version, however many versions fail after
+  it. `list` shows it as `"origin":"healthy"`.
 - No verified copy, no update: with too little space (data size plus 512 MiB),
   the app or the database still running, or a failed check, nothing migrates and
   the app stays down. `docker logs gx-dench_whatsapp-init_1` says why. Data and
   earlier copies stay untouched.
-- If a migration fails, the next start reuses the copy already made. A restart
-  of the same version and a fresh install make none.
+- If a migration fails, the next start reuses the copy already made. If that copy
+  no longer verifies, a new one is made and marked `maybe-migrated`; it never
+  replaces a good one, and the broken one is left for you to remove. A restart of
+  the same version and a fresh install make none.
+- Copies you make by hand go in `backups-manuais/`, next to `data/`, never inside
+  it: everything in `data/` is copied again on each update.
 
 There is no automatic rollback. To go back, follow "Voltar para uma cópia no
 Umbrel" in `docs/SERVER_DEPLOYMENT.md` of the Dench repository: restore a copy

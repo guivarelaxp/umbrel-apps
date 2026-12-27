@@ -48,7 +48,9 @@ services:
   # unknown schema. The first start of each version first copies and verifies all
   # of data/ into snapshots/, which only this service mounts; without that copy
   # nothing migrates. `confirm` comes after the migrations, so a failed one is
-  # retried without replacing the good copy. Needs an image that has
+  # retried without replacing the good copy; it only avoids a copy on restart, so
+  # it never keeps the app down. What makes a version count as good is the health
+  # check of `app`, which records it when it passes. Needs an image that has
   # tools/server/pre-migrate-snapshot.mjs (see README, Updates and backups).
   whatsapp-init:
     <<: *dench
@@ -67,7 +69,7 @@ services:
         else
           node tools/server/whatsapp-install.mjs
         fi
-        node tools/server/pre-migrate-snapshot.mjs confirm
+        node tools/server/pre-migrate-snapshot.mjs confirm || echo 'Dench: version not recorded; the health check tries again' >&2
 
   app:
     <<: *dench

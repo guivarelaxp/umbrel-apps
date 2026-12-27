@@ -23,8 +23,16 @@ network (only `computer_control`, internal, and `computer_egress`), keep its
 capability list and `mem_limit`, and keep `computer-homes/` and the control
 token out of the backup. `pre-start` creates the token and the homes folder.
 
+Manual copies go in `backups-manuais/`, next to `data/`, never inside it:
+`whatsapp-init` copies all of `data/` on every update, so a copy in there is
+copied again each time and slows down and fills every update. Umbrel leaves the
+folder alone when it updates the app, and it stays in the Umbrel backup on
+purpose: do not add it to `backupIgnore` without asking the owner. Uninstalling
+deletes it.
+
 `whatsapp-init` runs `pre-migrate-snapshot.mjs take` before anything that
-migrates and `confirm` after it; keep that order, and keep `snapshots/` mounted
+migrates and `confirm` after it; keep that order, keep the `healthcheck` of `app`
+on `tools/server/health.mjs`, which is what records a version as good, and keep `snapshots/` mounted
 only there, outside `data/` and in `backupIgnore`. A hook that starts writing a
 new file inside `data/` can make the copy fail or be unreadable to UID 1000: add
 it to `EXCLUDES` in that command, or give it to UID 1000. Package and image are
