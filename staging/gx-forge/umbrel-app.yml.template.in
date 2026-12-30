@@ -13,8 +13,10 @@ description: >-
   Forge better relationships.
 
 
-  O app usa o Tailscale que já está neste Umbrel para HTTPS privado: abra o
-  Forge conectado à sua tailnet. Nada é publicado na internet.
+  O app usa o Tailscale que já está neste Umbrel para HTTPS privado (portas
+  8460, 8446 e 8447): abra o Forge conectado à sua tailnet. Apenas o webhook
+  de recebimento da Meta (/whatsapp) é exposto via Tailscale Funnel na porta
+  10000.
 
 
   A conta do dono (dono@forge.local) é criada apenas em instalação nova, com a

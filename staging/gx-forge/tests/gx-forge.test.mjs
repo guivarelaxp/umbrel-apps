@@ -45,6 +45,7 @@ function runMigrate(args, binDir) {
 
 function seedGxDench(dir, { appEnv, ownerMarker = true } = {}) {
   for (const sub of [
+    "browser-keys",
     "data/instance/workspace/.hermes-dench/web-chat",
     "data/instance/whatsapp-native",
     "data/instance/openbsp",
@@ -58,6 +59,7 @@ function seedGxDench(dir, { appEnv, ownerMarker = true } = {}) {
   ]) {
     mkdirSync(join(dir, sub), { recursive: true, mode: 0o700 });
   }
+  writeFileSync(join(dir, "browser-keys/profile.key"), "synthetic-browser-key\n", { mode: 0o600 });
   writeFileSync(join(dir, "data/integration-status"), "stopped\n", { mode: 0o644 });
   if (ownerMarker) writeFileSync(join(dir, "data/owner-password-initialized"), "", { mode: 0o600 });
   writeFileSync(join(dir, "data/pre-migrate-snapshot.json"), JSON.stringify({ version: 2, started: "a".repeat(40), healthy: true, pending: null }), { mode: 0o600 });
@@ -217,13 +219,15 @@ test("reproduced adverse failures are all refused fail-closed without bypasses o
     assert.match(rNoOwner.stderr, /OWNER_NOT_INITIALIZED/);
     assert.equal(existsSync(join(root, "dst-2")), false);
 
-    // 3. WorkOS auth without local marker succeeds when WORKOS_CLIENT_ID + WORKOS_API_KEY present
+    // 3. WorkOS auth without local marker succeeds when FULL server contract + WorkOS creds present
     seedGxDench(srcWorkos, {
       ownerMarker: false,
       appEnv: [
         "HERMES_DENCH_CONTROL_PLANE=1",
         "HERMES_DENCH_MULTI_TENANCY=1",
         "HERMES_DENCH_AUTH_REQUIRED=1",
+        "HERMES_DENCH_AUDIT=1",
+        "HERMES_DENCH_OWNER_EMAIL=legacy-owner@example.invalid",
         "HERMES_DENCH_AUTH_PROVIDER=workos",
         "HERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460",
         "WORKOS_CLIENT_ID=client_synthetic",
@@ -231,8 +235,85 @@ test("reproduced adverse failures are all refused fail-closed without bypasses o
         "",
       ].join("\n"),
     });
-    const rWorkos = runMigrate(["--from", srcWorkos, "--to", join(root, "dst-workos")], binOk);
+    const dstWorkos = join(root, "dst-workos");
+    const rWorkos = runMigrate(["--from", srcWorkos, "--to", dstWorkos], binOk);
     assert.equal(rWorkos.status, 0, rWorkos.stderr);
+    assert.match(readFileSync(join(dstWorkos, "data/configuration/app.env"), "utf8"), /^FORGE_OWNER_EMAIL=legacy-owner@example\.invalid$/m);
+    assert.equal(readFileSync(join(dstWorkos, "browser-keys/profile.key"), "utf8"), "synthetic-browser-key\n");
+
+    // 3b. Every reproduced invalid app.env contract case is refused in BOTH dry-run and migrate.
+    const invalidEnvs = [
+      ["no-trio", "HERMES_DENCH_AUDIT=1\nHERMES_DENCH_OWNER_EMAIL=owner@example.invalid\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+      ["partial-trio", "HERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_MULTI_TENANCY=0\nHERMES_DENCH_AUTH_REQUIRED=0\nHERMES_DENCH_AUDIT=1\nHERMES_DENCH_OWNER_EMAIL=owner@example.invalid\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+      ["no-audit", "HERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_MULTI_TENANCY=1\nHERMES_DENCH_AUTH_REQUIRED=1\nHERMES_DENCH_OWNER_EMAIL=owner@example.invalid\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+      ["no-owner-email", "HERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_MULTI_TENANCY=1\nHERMES_DENCH_AUTH_REQUIRED=1\nHERMES_DENCH_AUDIT=1\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+      ["dup-key", "HERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_MULTI_TENANCY=1\nHERMES_DENCH_AUTH_REQUIRED=1\nHERMES_DENCH_AUDIT=1\nHERMES_DENCH_OWNER_EMAIL=a@example.invalid\nHERMES_DENCH_OWNER_EMAIL=b@example.invalid\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+      ["dup-same", "HERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_CONTROL_PLANE=1\nHERMES_DENCH_MULTI_TENANCY=1\nHERMES_DENCH_AUTH_REQUIRED=1\nHERMES_DENCH_AUDIT=1\nHERMES_DENCH_OWNER_EMAIL=owner@example.invalid\nHERMES_DENCH_PUBLIC_URL=https://node.example.ts.net:8460\n"],
+    ];
+    for (const [label, badEnv] of invalidEnvs) {
+      const s = join(root, `bad-${label}`);
+      const d = join(root, `dst-bad-${label}`);
+      seedGxDench(s, { appEnv: badEnv });
+      const rd = runMigrate(["--from", s, "--to", d, "--dry-run"], binOk);
+      assert.notEqual(rd.status, 0, `dry-run should fail for ${label}`);
+      const rm = runMigrate(["--from", s, "--to", d], binOk);
+      assert.notEqual(rm.status, 0, `migrate should fail for ${label}`);
+      assert.equal(existsSync(d), false, `${label} must not create destination`);
+    }
+
+    // 3c. Template documents Funnel 10000 accurately, backupIgnore excludes browser-keys, CLAUDE.md points to @AGENTS.md.
+    const appTemplate = readFileSync(join(STAGING, "umbrel-app.yml.template.in"), "utf8");
+    assert.doesNotMatch(appTemplate, /Nada é publicado na internet/);
+    assert.match(appTemplate, /Funnel na porta\s+10000/);
+    assert.match(appTemplate, /browser-keys\/\*/);
+    assert.equal(readFileSync(join(STAGING, "CLAUDE.md"), "utf8").trim(), "@AGENTS.md");
+
+    // 3d. Symlinked workspace is refused BEFORE copying.
+    const outside = join(root, "outside");
+    mkdirSync(join(outside, ".hermes-dench"), { recursive: true });
+    const srcSymWs = join(root, "src-sym-ws");
+    seedGxDench(srcSymWs);
+    rmSync(join(srcSymWs, "data/instance/workspace"), { recursive: true, force: true });
+    symlinkSync(outside, join(srcSymWs, "data/instance/workspace"));
+    assert.match(runMigrate(["--from", srcSymWs, "--to", join(root, "dst-sym-ws")], binOk).stderr, /symlink/);
+    assert.equal(existsSync(join(root, "dst-sym-ws")), false);
+    assert.equal(existsSync(join(outside, ".forge")), false);
+
+    // 3e. Corrupted already-migrated destination (missing app.env or owner marker) fails closed.
+    const srcRe = join(root, "src-re");
+    const dstRe = join(root, "dst-re");
+    seedGxDench(srcRe);
+    assert.equal(runMigrate(["--from", srcRe, "--to", dstRe], binOk).status, 0);
+    rmSync(join(dstRe, "data/configuration/app.env"));
+    assert.match(runMigrate(["--from", srcRe, "--to", dstRe], binOk).stderr, /INVALID_MIGRATED_DESTINATION/);
+    writeFileSync(join(dstRe, "data/configuration/app.env"), readFileSync(join(dstRe, "forge.env"), "utf8"));
+    rmSync(join(dstRe, "data/owner-password-initialized"));
+    assert.match(runMigrate(["--from", srcRe, "--to", dstRe], binOk).stderr, /INVALID_MIGRATED_DESTINATION/);
+
+    // 3f. pre-start refuses migrated instance when app.env is deleted or violates contract.
+    const preStart = join(STAGING, "hooks", "pre-start");
+    const hookBin = join(root, "hook-bin");
+    mkdirSync(hookBin, { recursive: true });
+    writeFileSync(join(hookBin, "docker"), `#!/usr/bin/env bash\nprintf '%s' '{"Self":{"DNSName":"node.example.ts.net."}}'\n`, { mode: 0o755 });
+    for (const stub of ["chown", "install"]) {
+      writeFileSync(join(hookBin, stub), `#!/usr/bin/env bash\nexit 0\n`, { mode: 0o755 });
+    }
+    const runPreStart = (appDir) => spawnSync("bash", [preStart], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${hookBin}:${process.env.PATH}`, APP_DATA_DIR: appDir, APP_DATA_ROOT: join(appDir, "data") },
+    });
+    const migratedHookDir = join(root, "hook-migrated");
+    assert.equal(runMigrate(["--from", srcRe, "--to", migratedHookDir], binOk).status, 0);
+    assert.equal(runPreStart(migratedHookDir).status, 0);
+    rmSync(join(migratedHookDir, "data/configuration/app.env"));
+    const hookMissing = runPreStart(migratedHookDir);
+    assert.notEqual(hookMissing.status, 0);
+    assert.match(hookMissing.stderr, /missing configuration\/app\.env/);
+    assert.equal(existsSync(join(migratedHookDir, "data/configuration/app.env")), false);
+    writeFileSync(join(migratedHookDir, "data/configuration/app.env"), "FORGE_CONTROL_PLANE=1\nFORGE_MULTI_TENANCY=0\nFORGE_AUTH_REQUIRED=0\nFORGE_PUBLIC_URL=https://node.example.ts.net:8460\n");
+    const hookBad = runPreStart(migratedHookDir);
+    assert.notEqual(hookBad.status, 0);
+    assert.match(hookBad.stderr, /requires FORGE_MULTI_TENANCY=1/);
 
     // 4. Divergent HERMES_DENCH_* / FORGE_* key collision -> refused
     seedGxDench(srcCollision, {

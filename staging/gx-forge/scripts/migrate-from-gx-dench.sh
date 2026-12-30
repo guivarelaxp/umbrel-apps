@@ -22,9 +22,10 @@ Requirements:
   - Docker CLI access to confirm all gx-dench / gx-forge writers are stopped
     (fails closed if docker is missing or unreachable).
   - Source must contain data/{instance,home,configuration}, valid app.env
-    (login trio + https PUBLIC_URL), and owner evidence
-    (data/owner-password-initialized for local auth, or WORKOS_CLIENT_ID +
-    WORKOS_API_KEY for workos).
+    (CONTROL_PLANE=1, MULTI_TENANCY=1, AUTH_REQUIRED=1, AUDIT=1, non-empty
+    OWNER_EMAIL, https PUBLIC_URL, no duplicate/colliding keys), and owner
+    evidence (data/owner-password-initialized for local auth, or
+    WORKOS_CLIENT_ID + WORKOS_API_KEY for workos).
   - Destination must be absent or strictly empty for migration.
   - Rollback preserves the ENTIRE destination directory (including any data
     written after migration) by moving it to a timestamped archive folder.
@@ -46,6 +47,7 @@ done
 MARKER_NAME=".gx-forge-migration.json"
 
 PRESERVED_PATHS=(
+  "browser-keys"
   "data/instance"
   "data/home"
   "data/configuration"
@@ -179,7 +181,13 @@ if [[ "${MODE}" == "rollback" ]]; then
     echo "gx-forge rollback: archive target already exists (${archive}); refusing overwrite." >&2
     exit 1
   fi
-  mv "${DST}" "${archive}"
+  python3 - "${DST}" "${archive}" <<'PY'
+import os, sys
+src, dst = sys.argv[1:3]
+if os.path.lexists(dst):
+    raise SystemExit(f"gx-forge rollback: archive target already exists ({dst}); refusing overwrite.")
+os.rename(src, dst)
+PY
   echo "gx-forge rollback: preserved entire migrated copy at ${archive}; origin ${src_recorded} remains intact."
   exit 0
 fi
@@ -222,6 +230,76 @@ if [[ -e "${DST}" || -L "${DST}" ]]; then
     existing_state="$(jq -r '.state // empty' "${DST}/${MARKER_NAME}" 2>/dev/null || true)"
     existing_src="$(jq -r '.sourcePath // empty' "${DST}/${MARKER_NAME}" 2>/dev/null || true)"
     if [[ "${existing_state}" == "complete" && "${existing_src}" == "${SRC}" ]]; then
+      python3 - "${DST}" "${MARKER_NAME}" <<'PY'
+import json, os, re, sys
+
+dst, marker_name = sys.argv[1:3]
+for rel_dir in ("data", "data/instance", "data/home", "data/configuration"):
+    p = os.path.join(dst, rel_dir)
+    if os.path.islink(p) or not os.path.isdir(p):
+        raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: missing or symlinked {rel_dir} at {dst}")
+ws_dir = os.path.join(dst, "data", "instance", "workspace")
+if os.path.lexists(ws_dir) and (os.path.islink(ws_dir) or not os.path.isdir(ws_dir)):
+    raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: workspace is not a real directory at {dst}")
+with open(os.path.join(dst, marker_name), "r", encoding="utf-8") as mf:
+    marker = json.load(mf)
+if marker.get("workspacePromoted"):
+    canon = os.path.join(ws_dir, ".forge")
+    if os.path.islink(canon) or not os.path.isdir(canon):
+        raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: missing promoted workspace/.forge at {dst}")
+
+env_path = os.path.join(dst, "data", "configuration", "app.env")
+forge_env_path = os.path.join(dst, "forge.env")
+for p in (env_path, forge_env_path):
+    if os.path.islink(p) or not os.path.isfile(p):
+        raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: missing or symlinked {os.path.relpath(p, dst)} at {dst}")
+
+values = {}
+with open(env_path, "r", encoding="utf-8") as ef:
+    for idx, raw in enumerate(ef, 1):
+        line = raw.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if "=" not in line:
+            raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: malformed app.env line {idx}")
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: invalid key on app.env line {idx}")
+        if key in values:
+            raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: duplicate key {key} in app.env")
+        values[key] = val.strip()
+
+for key in sorted(values):
+    if key.startswith("HERMES_DENCH_"):
+        canon = "FORGE_" + key[len("HERMES_DENCH_"):]
+        if canon in values and values[canon] != values[key]:
+            raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: divergent {key}/{canon} in app.env")
+
+def eff(suffix):
+    canon = "FORGE_" + suffix
+    legacy = "HERMES_DENCH_" + suffix
+    return values[canon] if canon in values else values.get(legacy, "")
+
+for suffix in ("CONTROL_PLANE", "MULTI_TENANCY", "AUTH_REQUIRED", "AUDIT"):
+    if eff(suffix) != "1":
+        raise SystemExit(f"gx-forge migrate: INVALID_MIGRATED_DESTINATION: app.env missing {suffix}=1")
+if not eff("OWNER_EMAIL").strip():
+    raise SystemExit("gx-forge migrate: INVALID_MIGRATED_DESTINATION: app.env missing non-empty OWNER_EMAIL")
+if not eff("PUBLIC_URL").startswith("https://"):
+    raise SystemExit("gx-forge migrate: INVALID_MIGRATED_DESTINATION: app.env missing https PUBLIC_URL")
+provider = eff("AUTH_PROVIDER") or "local"
+if provider == "local":
+    owner_marker = os.path.join(dst, "data", "owner-password-initialized")
+    if os.path.islink(owner_marker) or not os.path.isfile(owner_marker):
+        raise SystemExit("gx-forge migrate: INVALID_MIGRATED_DESTINATION: missing owner-password-initialized")
+elif provider == "workos":
+    if not values.get("WORKOS_CLIENT_ID") or not values.get("WORKOS_API_KEY"):
+        raise SystemExit("gx-forge migrate: INVALID_MIGRATED_DESTINATION: missing WorkOS credentials in app.env")
+else:
+    raise SystemExit("gx-forge migrate: INVALID_MIGRATED_DESTINATION: unsupported AUTH_PROVIDER")
+PY
       echo "gx-forge migrate: already-migrated (${SRC} -> ${DST}); nothing duplicated."
       exit 0
     fi
@@ -241,13 +319,19 @@ for critical_dir in "data" "data/instance" "data/home" "data/configuration"; do
     exit 1
   fi
 done
-for optional_dir in "observability" "computer-homes" "backups-manuais" "snapshots"; do
+for optional_dir in "browser-keys" "observability" "computer-homes" "backups-manuais" "snapshots"; do
   p="${SRC}/${optional_dir}"
   if [[ -L "${p}" ]]; then
     echo "gx-forge migrate: critical optional directory is a symlink: ${p}" >&2
     exit 1
   fi
 done
+if [[ -e "${SRC}/data/instance/workspace" || -L "${SRC}/data/instance/workspace" ]]; then
+  if [[ -L "${SRC}/data/instance/workspace" || ! -d "${SRC}/data/instance/workspace" ]]; then
+    echo "gx-forge migrate: data/instance/workspace must be a real directory (not a symlink): ${SRC}/data/instance/workspace" >&2
+    exit 1
+  fi
+fi
 for critical_file in "data/configuration/app.env" "data/owner-password-initialized" "data/pre-migrate-snapshot.json"; do
   p="${SRC}/${critical_file}"
   if [[ -L "${p}" ]]; then
@@ -275,22 +359,27 @@ CHUNK_BYTES = 1024 * 1024
 def parse_env_strict(path):
     entries = []
     values = {}
-    with open(path, "r", encoding="utf-8") as f:
-        for idx, raw in enumerate(f, 1):
-            line = raw.rstrip("\r\n")
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                entries.append(("raw", line))
-                continue
-            if "=" not in line:
-                raise RuntimeError(f"INVALID_APP_ENV: malformed line {idx} in app.env")
-            key, val = line.split("=", 1)
-            key = key.strip()
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-                raise RuntimeError(f"INVALID_APP_ENV: invalid variable name on line {idx} in app.env")
-            values[key] = val.strip()
-            entries.append(("kv", key, val))
-    return entries, values
+    with open(path, "rb") as bf:
+        raw_bytes = bf.read()
+    env_sha = hashlib.sha256(raw_bytes).hexdigest()
+    text = raw_bytes.decode("utf-8")
+    for idx, raw in enumerate(text.splitlines(), 1):
+        line = raw.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            entries.append(("raw", line))
+            continue
+        if "=" not in line:
+            raise RuntimeError(f"INVALID_APP_ENV: malformed line {idx} in app.env")
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            raise RuntimeError(f"INVALID_APP_ENV: invalid variable name on line {idx} in app.env")
+        if key in values:
+            raise RuntimeError(f"DUPLICATE_ENV_KEY: duplicate variable {key} on line {idx} in app.env; refusing ambiguous config.")
+        values[key] = val.strip()
+        entries.append(("kv", key, val))
+    return entries, values, env_sha
 
 def resolve_and_check_env(values):
     # Detect collisions between HERMES_DENCH_<X> and FORGE_<X> without logging secret values.
@@ -303,21 +392,16 @@ def resolve_and_check_env(values):
     def effective(suffix):
         canon = "FORGE_" + suffix
         legacy = "HERMES_DENCH_" + suffix
-        if canon in values and values[canon] != "":
+        if canon in values:
             return values[canon]
         return values.get(legacy, "")
 
-    # Validate login trio fail-closed.
-    trio = {s: effective(s) for s in ("CONTROL_PLANE", "MULTI_TENANCY", "AUTH_REQUIRED")}
-    for s, v in trio.items():
-        if v not in ("", "0", "1"):
-            raise RuntimeError(f"INVALID_LOGIN_CONFIG: unrecognized value for {s} (use 0 or 1).")
-    if trio["MULTI_TENANCY"] == "1" or trio["AUTH_REQUIRED"] == "1":
-        missing = [s for s, v in trio.items() if v != "1"]
-        if missing:
-            raise RuntimeError(f"INVALID_LOGIN_CONFIG: incomplete login trio; missing {', '.join(missing)}.")
-    elif trio["CONTROL_PLANE"] not in ("0", "1", ""):
-        raise RuntimeError("INVALID_LOGIN_CONFIG: invalid CONTROL_PLANE flag.")
+    # Enforce the FULL F/tools/server/config.mjs:53-56 contract for both local and workos.
+    for suffix in ("CONTROL_PLANE", "MULTI_TENANCY", "AUTH_REQUIRED", "AUDIT"):
+        if effective(suffix) != "1":
+            raise RuntimeError(f"INVALID_LOGIN_CONFIG: server contract requires {suffix}=1.")
+    if not effective("OWNER_EMAIL").strip():
+        raise RuntimeError("INVALID_LOGIN_CONFIG: server contract requires non-empty OWNER_EMAIL.")
 
     # Validate PUBLIC_URL presence and scheme.
     pub = effective("PUBLIC_URL")
@@ -356,18 +440,23 @@ def transform_env_keys(entries):
             out.append(f"{key}={raw_val}")
     return "\n".join(out) + "\n"
 
-# Validate app.env and owner evidence first.
+# Validate app.env and owner evidence first (pin SHA-256 of the exact validated bytes).
 app_env_path = os.path.join(src, "data", "configuration", "app.env")
-env_entries, env_values = parse_env_strict(app_env_path)
+env_entries, env_values, env_sha = parse_env_strict(app_env_path)
 resolve_and_check_env(env_values)
 
-# Check workspace conflict before copying.
-ws_legacy = os.path.join(src, "data", "instance", "workspace", ".hermes-dench")
-ws_canon = os.path.join(src, "data", "instance", "workspace", ".forge")
+# Check workspace directory, conflict, and marker symlink BEFORE copying.
+ws_root = os.path.join(src, "data", "instance", "workspace")
+if os.path.lexists(ws_root) and (os.path.islink(ws_root) or not os.path.isdir(ws_root)):
+    raise RuntimeError("WORKSPACE_CONFLICT: workspace must be a real directory (not a symlink).")
+ws_legacy = os.path.join(ws_root, ".hermes-dench")
+ws_canon = os.path.join(ws_root, ".forge")
 if os.path.lexists(ws_legacy) and os.path.lexists(ws_canon):
     raise RuntimeError("WORKSPACE_CONFLICT: source has both workspace/.hermes-dench and workspace/.forge; refusing silent merge.")
-if os.path.islink(ws_legacy):
-    raise RuntimeError("WORKSPACE_CONFLICT: workspace/.hermes-dench is a symlink; refusing.")
+if os.path.lexists(ws_legacy) and (os.path.islink(ws_legacy) or not os.path.isdir(ws_legacy)):
+    raise RuntimeError("WORKSPACE_CONFLICT: workspace/.hermes-dench must be a real directory (not a symlink).")
+if os.path.isdir(ws_legacy) and os.path.islink(os.path.join(ws_legacy, ".migrated-from")):
+    raise RuntimeError("WORKSPACE_CONFLICT: workspace/.hermes-dench/.migrated-from is a symlink; refusing.")
 
 if dry_run:
     print(f"gx-forge migrate: dry-run OK ({src})")
@@ -472,9 +561,16 @@ for kind, rel, mode, uid, gid, ino, mtime_ns, size, expected in manifest:
             raise RuntimeError(f"INCOMPLETE_COPY: size/SHA-256 mismatch at {rel}")
     manifest_hash.update(f"{kind}\0{rel}\0{mode}\0{size}\0{expected}\n".encode("utf-8"))
 
+# Ensure validated app.env stayed byte-identical to what was copied before transforming.
+_, copied_env_sha = hash_file_streaming(app_env_path)
+if copied_env_sha != env_sha:
+    raise RuntimeError("SOURCE_MODIFIED: data/configuration/app.env changed during migration; stop all writers and retry.")
+
 # Offline rename of HERMES_DENCH_* -> FORGE_* KEY NAMES ONLY inside staging copy.
 staged_app_env = os.path.join(staging, "data", "configuration", "app.env")
 staged_forge_env = os.path.join(staging, "forge.env")
+if os.path.islink(staged_app_env) or os.path.islink(staged_forge_env):
+    raise RuntimeError("INCOMPLETE_COPY: staged env path unexpectedly became a symlink.")
 transformed_env = transform_env_keys(env_entries)
 with open(staged_app_env, "w", encoding="utf-8") as ef:
     ef.write(transformed_env)
@@ -484,7 +580,10 @@ os.chmod(staged_app_env, 0o600)
 if os.geteuid() == 0:
     st_env = os.lstat(app_env_path)
     os.chown(staged_app_env, st_env.st_uid, st_env.st_gid)
-shutil.copy2(staged_app_env, staged_forge_env)
+with open(staged_forge_env, "w", encoding="utf-8") as ff:
+    ff.write(transformed_env)
+    ff.flush()
+    os.fsync(ff.fileno())
 os.chmod(staged_forge_env, 0o600)
 
 # Offline promotion of workspace/.hermes-dench -> workspace/.forge inside staging copy only.
@@ -492,13 +591,23 @@ staged_ws = os.path.join(staging, "data", "instance", "workspace")
 staged_ws_legacy = os.path.join(staged_ws, ".hermes-dench")
 staged_ws_canon = os.path.join(staged_ws, ".forge")
 workspace_promoted = False
-if os.path.isdir(staged_ws_legacy):
+if os.path.lexists(staged_ws) and (os.path.islink(staged_ws) or not os.path.isdir(staged_ws)):
+    raise RuntimeError("WORKSPACE_CONFLICT: staged workspace is not a real directory.")
+if os.path.lexists(staged_ws_legacy):
+    if os.path.islink(staged_ws_legacy) or not os.path.isdir(staged_ws_legacy):
+        raise RuntimeError("WORKSPACE_CONFLICT: staged workspace/.hermes-dench is not a real directory.")
+    if os.path.lexists(staged_ws_canon):
+        raise RuntimeError("WORKSPACE_CONFLICT: staged workspace/.forge already exists.")
     marker_ws = os.path.join(staged_ws_legacy, ".migrated-from")
-    if not os.path.exists(marker_ws):
-        with open(marker_ws, "w", encoding="utf-8") as wf:
+    if os.path.islink(marker_ws):
+        raise RuntimeError("WORKSPACE_CONFLICT: staged .migrated-from is a symlink.")
+    if not os.path.lexists(marker_ws):
+        fd = os.open(marker_ws, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as wf:
             json.dump({"sources": [".hermes-dench"], "conflicts": [], "keptExisting": [], "migratedAt": datetime.now(timezone.utc).isoformat()}, wf, indent=2)
             wf.write("\n")
-        os.chmod(marker_ws, 0o600)
+            wf.flush()
+            os.fsync(wf.fileno())
     os.rename(staged_ws_legacy, staged_ws_canon)
     workspace_promoted = True
 
@@ -530,27 +639,37 @@ if [[ "${DRY_RUN}" == "1" ]]; then
   exit 0
 fi
 
-STAGING="${DST_PARENT}/.gx-forge.migrating-$$-$(date -u +%Y%m%dT%H%M%SZ)"
+# Create our private staging directory FIRST; arm cleanup trap only after it exists.
+STAGING="$(mktemp -d "${DST_PARENT}/.gx-forge.migrating-XXXXXX")"
+chmod 700 "${STAGING}"
 cleanup() {
-  rm -rf "${STAGING}"
+  if [[ -n "${STAGING:-}" && -d "${STAGING}" && ! -L "${STAGING}" ]]; then
+    rm -rf "${STAGING}"
+  fi
 }
 trap cleanup EXIT
-mkdir -m 0700 "${STAGING}"
 
 run_python_migration "${STAGING}"
 
-# Recheck race conditions right before atomic publish (never merge into non-empty target).
-if [[ "${DST_EXISTS_EMPTY}" == "1" ]]; then
-  if [[ -L "${DST}" || ! -d "${DST}" || -n "$(ls -A "${DST}")" ]]; then
-    echo "gx-forge migrate: destination changed during migration; refusing merge." >&2
-    exit 1
-  fi
-  rmdir "${DST}"
-elif [[ -e "${DST}" || -L "${DST}" ]]; then
-  echo "gx-forge migrate: destination appeared during migration; refusing overwrite." >&2
-  exit 1
-fi
+# Re-verify ALL writers remain stopped right before atomic publish.
+assert_no_running_containers '^gx-(dench|forge)_' 'gx-dench/gx-forge'
+assert_lock_stopped "${SRC}/data/.server-host.lock" 'gx-dench'
+assert_lock_stopped "${SRC}/data/instance/.server-host.lock" 'gx-dench'
+assert_no_postmaster_pid "${SRC}" 'gx-dench'
+assert_status_stopped "${SRC}" 'gx-dench' '1'
 
-mv "${STAGING}" "${DST}"
+# Non-nesting POSIX atomic rename after rechecking destination safety.
+python3 - "${STAGING}" "${DST}" "${DST_EXISTS_EMPTY}" <<'PY'
+import os, sys
+staging, dst, exists_empty = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+if os.path.lexists(dst):
+    if not exists_empty:
+        raise SystemExit(f"gx-forge migrate: destination appeared during migration; refusing overwrite: {dst}")
+    if os.path.islink(dst) or not os.path.isdir(dst) or os.listdir(dst):
+        raise SystemExit(f"gx-forge migrate: destination changed during migration; refusing merge: {dst}")
+    os.rmdir(dst)
+# os.rename never nests into an existing directory (unlike shell mv).
+os.rename(staging, dst)
+PY
 trap - EXIT
 echo "gx-forge migrate: complete (${SRC} -> ${DST}); origin gx-dench remains intact."

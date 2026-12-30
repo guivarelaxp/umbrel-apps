@@ -52,10 +52,25 @@ node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(l
 public_url="https://${node_name}:8460"
 
 # Written once for fresh installs only: login, audit and owner are on from the
-# first boot. Migrated gx-dench installations keep their existing app.env,
-# owner account, secrets and legacy variable names untouched.
+# first boot. Existing or migrated instances must already have a valid app.env;
+# a deleted app.env on a migrated/initialized instance fails closed instead of
+# resetting auth, owner or secrets.
 env_file="${APP_DATA_ROOT}/configuration/app.env"
+[[ ! -L "${env_file}" ]] || { echo 'Forge: app.env must be a regular file (not a symlink)' >&2; exit 1; }
+
+is_existing_instance=0
+if [[ -e "${APP_DATA_DIR}/.gx-forge-migration.json" || -L "${APP_DATA_DIR}/.gx-forge-migration.json" \
+   || -e "${owner_marker}" || -L "${owner_marker}" \
+   || -e "${APP_DATA_ROOT}/instance/whatsapp-native/server-install.json" \
+   || -e "${APP_DATA_ROOT}/instance/workspace" ]]; then
+  is_existing_instance=1
+fi
+
 if [[ ! -f "${env_file}" ]]; then
+  if [[ "${is_existing_instance}" == "1" ]]; then
+    echo 'Forge: existing or migrated instance is missing configuration/app.env; refusing to regenerate defaults' >&2
+    exit 1
+  fi
   tmp="$(mktemp "${APP_DATA_ROOT}/configuration/.app.env.XXXXXX")"
   printf '%s\n' \
     FORGE_CONTROL_PLANE=1 \
@@ -70,12 +85,71 @@ if [[ ! -f "${env_file}" ]]; then
   mv -f "${tmp}" "${env_file}"
 fi
 
-# Accept canonical FORGE_PUBLIC_URL or legacy HERMES_DENCH_PUBLIC_URL from a
-# preserved gx-dench app.env without rewriting secret values.
-if ! grep -qxF "FORGE_PUBLIC_URL=${public_url}" "${env_file}" && ! grep -qxF "HERMES_DENCH_PUBLIC_URL=${public_url}" "${env_file}"; then
-  echo "Forge: app.env points to another address than ${public_url}; review it before starting" >&2
-  exit 1
-fi
+# Enforce the full server contract (F/tools/server/config.mjs:53-56) without
+# filling in, resetting or printing any secret values.
+python3 - "${env_file}" "${public_url}" "${owner_marker}" "${is_existing_instance}" <<'PY'
+import os, re, sys
+env_file, expected_url, owner_marker, existing_flag = sys.argv[1:5]
+seen = {}
+with open(env_file, "r", encoding="utf-8") as f:
+    for idx, raw in enumerate(f, 1):
+        line = raw.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if "=" not in line:
+            print(f"Forge: malformed line {idx} in app.env", file=sys.stderr)
+            sys.exit(1)
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            print(f"Forge: invalid variable name on line {idx} in app.env", file=sys.stderr)
+            sys.exit(1)
+        if key in seen:
+            print(f"Forge: duplicate key {key} in app.env; refusing ambiguous config", file=sys.stderr)
+            sys.exit(1)
+        seen[key] = val.strip()
+
+for key in sorted(seen):
+    if key.startswith("HERMES_DENCH_"):
+        canon = "FORGE_" + key[len("HERMES_DENCH_"):]
+        if canon in seen and seen[canon] != seen[key]:
+            print(f"Forge: divergent collision between {key} and {canon} in app.env", file=sys.stderr)
+            sys.exit(1)
+
+def effective(suffix):
+    canon = "FORGE_" + suffix
+    legacy = "HERMES_DENCH_" + suffix
+    if canon in seen:
+        return seen[canon]
+    return seen.get(legacy, "")
+
+for suffix in ("CONTROL_PLANE", "MULTI_TENANCY", "AUTH_REQUIRED", "AUDIT"):
+    if effective(suffix) != "1":
+        print(f"Forge: app.env requires FORGE_{suffix}=1 (or matching legacy equivalent)", file=sys.stderr)
+        sys.exit(1)
+
+if not effective("OWNER_EMAIL").strip():
+    print("Forge: app.env requires non-empty FORGE_OWNER_EMAIL (or legacy equivalent)", file=sys.stderr)
+    sys.exit(1)
+
+if effective("PUBLIC_URL") != expected_url:
+    print(f"Forge: app.env points to another address than {expected_url}; review it before starting", file=sys.stderr)
+    sys.exit(1)
+
+provider = effective("AUTH_PROVIDER") or "local"
+if provider == "workos":
+    if not seen.get("WORKOS_CLIENT_ID") or not seen.get("WORKOS_API_KEY"):
+        print("Forge: workos auth requires WORKOS_CLIENT_ID and WORKOS_API_KEY in app.env", file=sys.stderr)
+        sys.exit(1)
+elif provider == "local":
+    if existing_flag == "1" and (os.path.islink(owner_marker) or not os.path.isfile(owner_marker)):
+        print("Forge: existing/migrated local instance is missing owner-password-initialized marker", file=sys.stderr)
+        sys.exit(1)
+else:
+    print("Forge: unsupported AUTH_PROVIDER in app.env", file=sys.stderr)
+    sys.exit(1)
+PY
 
 # Compose reads ${APP_DATA_DIR}/forge.env (shipped empty so Umbrel can pull
 # before this hook runs). Refresh it from the master copy on every start.
