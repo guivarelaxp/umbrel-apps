@@ -31,6 +31,11 @@ function validateInputs({ appDigest, computerDigest, commitSha, version }) {
   if (!VERSION_RE.test(version ?? "")) {
     throw new Error("Invalid --version (expected YYYY.MM.DD-<8hex>[-suffix]).");
   }
+  const shortSha = commitSha.slice(0, 8);
+  const versionSha = version.match(/^\d{4}\.\d{2}\.\d{2}-([a-f0-9]{8})(?:-[a-z0-9]+)?$/)?.[1];
+  if (versionSha !== shortSha) {
+    throw new Error(`--version commit suffix (${versionSha}) does not match --commit prefix (${shortSha}).`);
+  }
 }
 
 export function materializePackage({ appDigest, computerDigest, commitSha, version, outDir }) {

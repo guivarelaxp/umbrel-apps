@@ -19,9 +19,16 @@ reused `gx-dench` digests.
   is absent, preserves panel port 443 and other Tailscale Serve handlers, and
   keeps `computer` isolated off `default` (`computer_control` internal with
   `forgectl` + `computer_egress`).
-- `scripts/migrate-from-gx-dench.sh` requires `gx-dench` stopped, copies to a
-  private staging directory, verifies every file's size and SHA-256 plus
-  symlink targets, refuses destination conflicts and incomplete copies,
-  supports explicit `--rollback`, and never deletes or modifies `gx-dench`.
+- `scripts/migrate-from-gx-dench.sh` has NO production bypass env vars, fails
+  closed without Docker/flock access, requires ALL `gx-dench_*`/`gx-forge_*`
+  containers stopped, validates `app.env` (login trio, `https://` URL, no
+  divergent key collisions) and owner evidence (local marker or WorkOS keys),
+  rejects critical symlinks, promotes `workspace/.hermes-dench` →
+  `workspace/.forge` and renames `HERMES_DENCH_*` → `FORGE_*` keys inside the
+  copy only, streams files in 1 MiB chunks with SHA-256 + stability checks,
+  uses non-destructive rollback (`mv` to `.rolled-back-<UTC>-<pid>`, never
+  `rm -rf`), and never deletes or modifies `gx-dench`.
+- `materialize.mjs` requires `--version` to carry the exact 8-char prefix of
+  `--commit`.
 - Validate with `bash -n`, `docker compose config` (against a temp materialized
   copy), and `node --test staging/gx-forge/tests/gx-forge.test.mjs`.
