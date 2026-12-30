@@ -16,4 +16,5 @@ Add it in umbrelOS under **App Store → ⋯ → Community App Stores** with the
 
 Fleet packaging and validation: [gx-fleet/AGENTS.md](gx-fleet/AGENTS.md).
 Dench packaging and validation: [gx-dench/AGENTS.md](gx-dench/AGENTS.md).
+Forge packaging (staged outside the active catalog pending published digests): [staging/gx-forge/AGENTS.md](staging/gx-forge/AGENTS.md).
 Rakazo packaging and validation: [gx-rakazo/AGENTS.md](gx-rakazo/AGENTS.md).

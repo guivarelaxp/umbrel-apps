@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${APP_DATA_ROOT:?Umbrel app data root is required}"
+: "${APP_FORGE_OWNER_PASSWORD:?Forge initial owner password is required}"
+
+ts() { docker exec tailscale_web_1 tailscale "$@"; }
+status_file="${APP_DATA_ROOT}/integration-status"
+printf 'starting\n' > "${status_file}"
+chmod 644 "${status_file}"
+trap 'result=$?; [[ ${result} == 0 ]] || printf "failed\n" > "${status_file}"' EXIT
+
+node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
+[[ "${node_name}" == *.ts.net ]] || { echo 'Forge: invalid Tailscale DNS name' >&2; exit 1; }
+
+# HTTPS port on the Tailscale node -> host-loopback backend of this app.
+declare -A backends=(
+  [8460]=http://127.0.0.1:13460
+  [8446]=http://127.0.0.1:13446
+  [8447]=http://127.0.0.1:13447
+)
+serve_status="$(ts serve status --json)"
+for port in "${!backends[@]}"; do
+  current="$(jq -r --arg key "${node_name}:${port}" '.Web[$key].Handlers["/"].Proxy // empty' <<< "${serve_status}")"
+  taken="$(jq -r --arg port "${port}" '.TCP[$port] != null' <<< "${serve_status}")"
+  if [[ "${taken}" == true && "${current}" != "${backends[${port}]}" ]]; then
+    echo "Forge: Tailscale HTTPS port ${port} is already assigned to another service" >&2
+    exit 1
+  fi
+done
+
+ready=false
+for attempt in $(seq 1 300); do
+  if curl --fail --silent --max-time 3 http://127.0.0.1:13460/api/system/health >/dev/null; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
+[[ "${ready}" == true ]] || { echo 'Forge: health timeout' >&2; exit 1; }
+
+# The owner's first password, once (fresh installs only). Migrated gx-dench
+# instances already carry owner-password-initialized and keep their password.
+env_file="${APP_DATA_ROOT}/configuration/app.env"
+auth_provider="$(grep -E '^(FORGE|HERMES_DENCH)_AUTH_PROVIDER=' "${env_file}" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+marker="${APP_DATA_ROOT}/owner-password-initialized"
+if [[ "${auth_provider:-local}" == "local" && ! -f "${marker}" ]]; then
+  printf '%s\n' "${APP_FORGE_OWNER_PASSWORD}" | docker exec -i --workdir /opt/forge/web gx-forge_app_1 node owner-password.cjs >/dev/null
+  touch "${marker}"
+fi
+
+# Published only after the owner can log in, so no tailnet peer sees an
+# unprotected first boot. Other Serve handlers (Umbrel panel on 443, other
+# apps) are left untouched.
+ts serve --bg --https=8460 http://127.0.0.1:13460
+ts serve --bg --https=8460 --set-path=/terminal-ws/ http://127.0.0.1:13461
+ts serve --bg --https=8446 http://127.0.0.1:13446
+ts serve --bg --https=8447 http://127.0.0.1:13447
+printf 'owned\n' > "${APP_DATA_ROOT}/tailscale-owned"
+printf 'https://%s:8460\n' "${node_name}" > "${APP_DATA_ROOT}/public-url"
+chmod 644 "${APP_DATA_ROOT}/public-url"
+
+# The Meta webhook is the only public path: Funnel on 10000 reaches only the
+# receive-only receiver (it answers /whatsapp and 404s everything else).
+webhook_backend=http://127.0.0.1:13481
+webhook_current="$(jq -r --arg key "${node_name}:10000" '.Web[$key].Handlers["/"].Proxy // empty' <<< "${serve_status}")"
+webhook_taken="$(jq -r '.TCP["10000"] != null' <<< "${serve_status}")"
+if [[ "${webhook_taken}" == true && "${webhook_current}" != "${webhook_backend}" ]]; then
+  echo "Forge: Tailscale port 10000 is already assigned to another service; Meta webhook not published" >&2
+elif ! ts funnel --bg --https=10000 "${webhook_backend}" >/dev/null; then
+  echo "Forge: Tailscale Funnel refused port 10000; allow Funnel for this node to receive the Meta webhook" >&2
+fi
+webhook_url_file="${APP_DATA_ROOT}/instance/openbsp/public-webhook-url"
+if [[ -d "${APP_DATA_ROOT}/instance/openbsp" ]]; then
+  printf 'https://%s:10000/whatsapp\n' "${node_name}" > "${webhook_url_file}"
+  chmod 644 "${webhook_url_file}"
+fi
+printf 'ready\n' > "${status_file}"
+echo "Forge ready at https://${node_name}:8460"

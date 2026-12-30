@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Forge">
+  <!-- Forged graphite container (solid fills for universal SVG/raster fidelity) -->
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#1d1e22" />
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#343742" stroke-width="4" />
+
+  <!-- Geometric forged F: vertical shank with chamfered head & foot -->
+  <polygon points="66,70 84,52 110,52 110,186 90,206 66,206" fill="#f97316" />
+  <!-- Left edge forged highlight -->
+  <polygon points="66,70 74,62 74,198 66,206" fill="#fb923c" />
+
+  <!-- Top forged beam with 45-degree anvil chamfer -->
+  <polygon points="84,52 194,52 194,74 170,98 110,98 110,52" fill="#f97316" />
+  <!-- Top bevel highlight -->
+  <polygon points="84,52 194,52 184,62 84,62" fill="#fdba74" />
+  <!-- Bottom ember shadow on top beam -->
+  <polygon points="110,88 180,88 170,98 110,98" fill="#c2410c" />
+
+  <!-- Middle forged crossbar, separated cleanly from the stem for 16px legibility -->
+  <polygon points="118,116 174,116 174,136 154,156 118,156" fill="#f97316" />
+  <!-- Crossbar top bevel -->
+  <polygon points="118,116 174,116 164,126 118,126" fill="#fb923c" />
+  <!-- Crossbar lower ember edge -->
+  <polygon points="118,146 164,146 154,156 118,156" fill="#c2410c" />
+</svg>

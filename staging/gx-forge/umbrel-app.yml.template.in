@@ -1,0 +1,51 @@
+manifestVersion: 2
+id: gx-forge
+category: developer
+name: Forge
+version: "__FORGE_VERSION__"
+tagline: "Forge better relationships."
+description: >-
+  Forge reúne CRM, conversas com agentes, Drive, rotinas e o atendimento do
+  WhatsApp (WhatsApp Web pelo motor Rust e API oficial) numa instância própria
+  da sua empresa.
+
+
+  Forge better relationships.
+
+
+  O app usa o Tailscale que já está neste Umbrel para HTTPS privado: abra o
+  Forge conectado à sua tailnet. Nada é publicado na internet.
+
+
+  A conta do dono (dono@forge.local) é criada apenas em instalação nova, com a
+  senha mostrada pelo Umbrel. Em migração offline a partir de gx-dench, a conta,
+  a senha, o e-mail, os segredos e todos os dados existentes são preservados.
+  Troque a senha no Forge depois do primeiro login em instalação nova. O
+  WhatsApp Web é pareado pelo QR dentro do Forge.
+developer: Forge
+website: https://github.com/guivarelaxp/forge
+repo: https://github.com/guivarelaxp/forge
+support: https://github.com/guivarelaxp/forge/issues
+icon: https://raw.githubusercontent.com/guivarelaxp/umbrel-apps/main/gx-forge/icon.svg
+dependencies:
+  - tailscale
+port: 8460
+requiresHttps: true
+gallery: []
+path: ""
+# Perfis cifrados do navegador e a chave que os abre ficam fora do backup.
+backupIgnore:
+  - browser-keys/*
+  - data/instance/workspace/.forge/browser-profiles/*
+  - data/instance/workspace/.hermes-dench/browser-profiles/*
+  # Pastas dos agentes no computador (logins e arquivos) e a credencial dele.
+  - observability/*
+  - computer-homes/*
+  - data/instance/computer/*
+  # Cópias feitas antes de cada atualização: têm o tamanho dos dados e ficam só neste disco.
+  - snapshots/*
+defaultUsername: dono@forge.local
+defaultPassword: "${APP_FORGE_OWNER_PASSWORD}"
+deterministicPassword: false
+submitter: guivarelaxp
+submission: https://github.com/guivarelaxp/umbrel-apps
