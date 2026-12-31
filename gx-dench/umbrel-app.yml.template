@@ -2,7 +2,7 @@ manifestVersion: 2
 id: gx-dench
 category: developer
 name: Dench
-version: "2026.12.29-806b681f"
+version: "2026.12.30-8fabfd07"
 tagline: CRM com agentes, WhatsApp e workspace da sua empresa
 description: >-
   Dench reúne CRM, conversas com agentes, Drive, rotinas e o atendimento
