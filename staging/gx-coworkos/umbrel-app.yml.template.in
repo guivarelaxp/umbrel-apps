@@ -1,0 +1,53 @@
+manifestVersion: 2
+id: gx-coworkos
+category: developer
+name: CoworkOS
+version: "__COWORKOS_VERSION__"
+tagline: "Build better relationships."
+description: >-
+  CoworkOS reúne CRM, conversas com agentes, Drive, rotinas e o atendimento do
+  WhatsApp (WhatsApp Web pelo motor Rust e API oficial) numa instância própria
+  da sua empresa.
+
+
+  Build better relationships.
+
+
+  O app usa o Tailscale que já está neste Umbrel para HTTPS privado (portas
+  8460, 8446 e 8447): abra o CoworkOS conectado à sua tailnet. Apenas o webhook
+  de recebimento da Meta (/whatsapp) é exposto via Tailscale Funnel na porta
+  10000.
+
+
+  A conta do dono (dono@coworkos.local) é criada apenas em instalação nova, com a
+  senha mostrada pelo Umbrel. Em migração offline a partir de gx-dench, a conta,
+  a senha, o e-mail, os segredos e todos os dados existentes são preservados.
+  Troque a senha no CoworkOS depois do primeiro login em instalação nova. O
+  WhatsApp Web é pareado pelo QR dentro do CoworkOS.
+developer: CoworkOS
+website: https://github.com/guivarelaxp/denchclaw-crm
+repo: https://github.com/guivarelaxp/denchclaw-crm
+support: https://github.com/guivarelaxp/denchclaw-crm/issues
+icon: https://raw.githubusercontent.com/guivarelaxp/umbrel-apps/main/gx-coworkos/icon.svg
+dependencies:
+  - tailscale
+port: 8460
+requiresHttps: true
+gallery: []
+path: ""
+# Perfis cifrados do navegador e a chave que os abre ficam fora do backup.
+backupIgnore:
+  - browser-keys/*
+  - data/instance/workspace/.coworkos/browser-profiles/*
+  - data/instance/workspace/.hermes-dench/browser-profiles/*
+  # Pastas dos agentes no computador (logins e arquivos) e a credencial dele.
+  - observability/*
+  - computer-homes/*
+  - data/instance/computer/*
+  # Cópias feitas antes de cada atualização: têm o tamanho dos dados e ficam só neste disco.
+  - snapshots/*
+defaultUsername: dono@coworkos.local
+defaultPassword: "${APP_COWORKOS_OWNER_PASSWORD}"
+deterministicPassword: false
+submitter: guivarelaxp
+submission: https://github.com/guivarelaxp/umbrel-apps

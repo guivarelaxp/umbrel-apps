@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+: "${APP_DATA_ROOT:?Umbrel app data root is required}"
+: "${APP_DATA_DIR:?Umbrel app directory is required}"
+
+# Native hook on the Umbrel host. CoworkOS containers never receive the Docker
+# socket, host networking or Tailscale state.
+ts() { docker exec tailscale_web_1 tailscale "$@"; }
+
+mkdir -p "${APP_DATA_ROOT}"/{home,instance,configuration}
+chown 1000:1000 "${APP_DATA_ROOT}" "${APP_DATA_ROOT}"/{home,instance,configuration}
+chmod 700 "${APP_DATA_ROOT}"/{home,instance,configuration}
+
+# Agent computer control credential (owned by the app, uid 1000) and homes dir.
+computer_state="${APP_DATA_ROOT}/instance/computer"
+mkdir -p "${computer_state}"
+chown 1000:1000 "${computer_state}"
+chmod 700 "${computer_state}"
+computer_token="${computer_state}/control.token"
+if [[ ! -s "${computer_token}" ]]; then
+  tmp="$(mktemp "${computer_state}/.control.token.XXXXXX")"
+  head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "${tmp}"
+  printf '\n' >> "${tmp}"
+  mv -f "${tmp}" "${computer_token}"
+fi
+chown 1000:1000 "${computer_token}"
+chmod 600 "${computer_token}"
+mkdir -p "${APP_DATA_DIR}/computer-homes"
+chown 0:0 "${APP_DATA_DIR}/computer-homes"
+chmod 711 "${APP_DATA_DIR}/computer-homes"
+
+# Copies taken by whatsapp-init before a new version migrates; only it mounts them.
+snapshots="${APP_DATA_DIR}/snapshots"
+[[ ! -L "$snapshots" ]] || { echo 'CoworkOS: snapshots must be a real folder' >&2; exit 1; }
+install -d -m 0700 -o 1000 -g 1000 "$snapshots"
+
+# post-start runs as root with umask 077; the copy (uid 1000) must read this
+# marker, or a restored instance would get the owner's initial password again.
+owner_marker="${APP_DATA_ROOT}/owner-password-initialized"
+if [[ -f "$owner_marker" && ! -L "$owner_marker" ]]; then chown 1000:1000 "$owner_marker"; fi
+
+# Optional read-only mount. Do not generate a key or overwrite a provisioned one.
+telemetry="${APP_DATA_DIR}/observability"
+[[ ! -L "$telemetry" ]] || exit 1
+if [[ ! -d "$telemetry" ]]; then
+  install -d -m 0700 -o 1000 -g 1000 "$telemetry"
+fi
+
+node_name="$(ts status --json | jq -er '.Self.DNSName | rtrimstr(".") | select(length > 0)')"
+[[ "${node_name}" == *.ts.net ]] || { echo 'CoworkOS: invalid Tailscale DNS name' >&2; exit 1; }
+public_url="https://${node_name}:8460"
+
+# Written once for fresh installs only: login, audit and owner are on from the
+# first boot. Existing or migrated instances must already have a valid app.env;
+# a deleted app.env on a migrated/initialized instance fails closed instead of
+# resetting auth, owner or secrets.
+env_file="${APP_DATA_ROOT}/configuration/app.env"
+[[ ! -L "${env_file}" ]] || { echo 'CoworkOS: app.env must be a regular file (not a symlink)' >&2; exit 1; }
+
+is_existing_instance=0
+if [[ -e "${APP_DATA_DIR}/.gx-coworkos-migration.json" || -L "${APP_DATA_DIR}/.gx-coworkos-migration.json" \
+   || -e "${owner_marker}" || -L "${owner_marker}" \
+   || -e "${APP_DATA_ROOT}/instance/whatsapp-native/server-install.json" \
+   || -e "${APP_DATA_ROOT}/instance/workspace" ]]; then
+  is_existing_instance=1
+fi
+
+if [[ ! -f "${env_file}" ]]; then
+  if [[ "${is_existing_instance}" == "1" ]]; then
+    echo 'CoworkOS: existing or migrated instance is missing configuration/app.env; refusing to regenerate defaults' >&2
+    exit 1
+  fi
+  tmp="$(mktemp "${APP_DATA_ROOT}/configuration/.app.env.XXXXXX")"
+  printf '%s\n' \
+    COWORKOS_CONTROL_PLANE=1 \
+    COWORKOS_MULTI_TENANCY=1 \
+    COWORKOS_AUTH_REQUIRED=1 \
+    COWORKOS_AUDIT=1 \
+    COWORKOS_OWNER_EMAIL=dono@coworkos.local \
+    "COWORKOS_PUBLIC_URL=${public_url}" \
+    "OPENBSP_UI_ALLOWED_HOST=${node_name}" > "${tmp}"
+  chown 1000:1000 "${tmp}"
+  chmod 600 "${tmp}"
+  mv -f "${tmp}" "${env_file}"
+fi
+
+# Enforce the full server contract (tools/server/config.mjs:53-56) without
+# filling in, resetting or printing any secret values.
+python3 - "${env_file}" "${public_url}" "${owner_marker}" "${is_existing_instance}" <<'PY'
+import os, re, sys
+env_file, expected_url, owner_marker, existing_flag = sys.argv[1:5]
+seen = {}
+with open(env_file, "r", encoding="utf-8") as f:
+    for idx, raw in enumerate(f, 1):
+        line = raw.rstrip("\r\n")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if "=" not in line:
+            print(f"CoworkOS: malformed line {idx} in app.env", file=sys.stderr)
+            sys.exit(1)
+        key, val = line.split("=", 1)
+        key = key.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            print(f"CoworkOS: invalid variable name on line {idx} in app.env", file=sys.stderr)
+            sys.exit(1)
+        if key in seen:
+            print(f"CoworkOS: duplicate key {key} in app.env; refusing ambiguous config", file=sys.stderr)
+            sys.exit(1)
+        seen[key] = val.strip()
+
+for key in sorted(seen):
+    if key.startswith("HERMES_DENCH_"):
+        canon = "COWORKOS_" + key[len("HERMES_DENCH_"):]
+        if canon in seen and seen[canon] != seen[key]:
+            print(f"CoworkOS: divergent collision between {key} and {canon} in app.env", file=sys.stderr)
+            sys.exit(1)
+
+def effective(suffix):
+    canon = "COWORKOS_" + suffix
+    legacy = "HERMES_DENCH_" + suffix
+    if canon in seen:
+        return seen[canon]
+    return seen.get(legacy, "")
+
+for suffix in ("CONTROL_PLANE", "MULTI_TENANCY", "AUTH_REQUIRED", "AUDIT"):
+    if effective(suffix) != "1":
+        print(f"CoworkOS: app.env requires COWORKOS_{suffix}=1 (or matching legacy equivalent)", file=sys.stderr)
+        sys.exit(1)
+
+if not effective("OWNER_EMAIL").strip():
+    print("CoworkOS: app.env requires non-empty COWORKOS_OWNER_EMAIL (or legacy equivalent)", file=sys.stderr)
+    sys.exit(1)
+
+if effective("PUBLIC_URL") != expected_url:
+    print(f"CoworkOS: app.env points to another address than {expected_url}; review it before starting", file=sys.stderr)
+    sys.exit(1)
+
+provider = effective("AUTH_PROVIDER") or "local"
+if provider == "workos":
+    if not seen.get("WORKOS_CLIENT_ID") or not seen.get("WORKOS_API_KEY"):
+        print("CoworkOS: workos auth requires WORKOS_CLIENT_ID and WORKOS_API_KEY in app.env", file=sys.stderr)
+        sys.exit(1)
+elif provider == "local":
+    if existing_flag == "1" and (os.path.islink(owner_marker) or not os.path.isfile(owner_marker)):
+        print("CoworkOS: existing/migrated local instance is missing owner-password-initialized marker", file=sys.stderr)
+        sys.exit(1)
+else:
+    print("CoworkOS: unsupported AUTH_PROVIDER in app.env", file=sys.stderr)
+    sys.exit(1)
+PY
+
+# Compose reads ${APP_DATA_DIR}/coworkos.env (shipped empty so Umbrel can pull
+# before this hook runs). Refresh it from the master copy on every start.
+runtime_env="${APP_DATA_DIR}/coworkos.env"
+tmp="$(mktemp "${APP_DATA_DIR}/.coworkos.env.XXXXXX")"
+cat "${env_file}" > "${tmp}"
+chmod 600 "${tmp}"
+mv -f "${tmp}" "${runtime_env}"
+
+# The runtime-rendered manifest carries the initial owner password.
+if [[ -f "${APP_DATA_DIR}/umbrel-app.yml" ]]; then
+  chmod 600 "${APP_DATA_DIR}/umbrel-app.yml"
+fi
