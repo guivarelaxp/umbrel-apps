@@ -1,5 +1,5 @@
-x-forge: &forge
-  image: ghcr.io/guivarelaxp/forge@__FORGE_APP_DIGEST__
+x-coworkos: &coworkos
+  image: ghcr.io/guivarelaxp/coworkos:__COWORKOS_COMMIT_SHA__@__COWORKOS_APP_DIGEST__
   platform: linux/amd64
   # Umbrel's app user; the hooks own the data folders for it.
   user: "1000:1000"
@@ -8,23 +8,23 @@ x-forge: &forge
   cap_drop:
     - ALL
   env_file:
-    - ${APP_DATA_DIR}/forge.env
+    - ${APP_DATA_DIR}/coworkos.env
   environment:
     HOME: /data/home
-    FORGE_STATE_DIR: /data/instance
-    FORGE_SERVER_RUNTIME: "1"
-    FORGE_SERVER_WEB_ORIGIN: http://127.0.0.1:3100
-    FORGE_SERVER_UI_ORIGIN: http://127.0.0.1:5173
-    FORGE_SERVER_API_ORIGIN: http://127.0.0.1:54321
+    COWORKOS_STATE_DIR: /data/instance
+    COWORKOS_SERVER_RUNTIME: "1"
+    COWORKOS_SERVER_WEB_ORIGIN: http://127.0.0.1:3100
+    COWORKOS_SERVER_UI_ORIGIN: http://127.0.0.1:5173
+    COWORKOS_SERVER_API_ORIGIN: http://127.0.0.1:54321
     OPENBSP_UI_CONFIG_PATH: /data/instance/openbsp/preview.json
     NODE_ENV: production
     # Nunca pedir reenvio de midia ao celular: cada pedido vira notificacao de
     # sincronizacao no aparelho (loop de 120/h observado em 2026-12-05).
     WHATSAPP_MEDIA_REUPLOAD_PER_HOUR: "0"
     # Formato do backup do servidor (deixa de fora os dados do navegador antigo).
-    FORGE_SERVER_BROWSER_BACKUP_LAYOUT: "2"
+    COWORKOS_SERVER_BROWSER_BACKUP_LAYOUT: "2"
     # Computador dos agentes (serviço computer, rede interna computer_control).
-    FORGE_COMPUTER_URL: http://computer:3103
+    COWORKOS_COMPUTER_URL: http://computer:3103
   volumes:
     - ${APP_DATA_ROOT}:/data
   logging:
@@ -36,9 +36,9 @@ x-forge: &forge
 services:
   app_proxy:
     environment:
-      APP_HOST: gx-forge_app_1
+      APP_HOST: gx-coworkos_app_1
       APP_PORT: 3100
-      # Forge has its own login (owner and team); Umbrel's login stays in front
+      # CoworkOS has its own login (owner and team); Umbrel's login stays in front
       # of the dashboard link only.
 
   # Runs before every start, with the app stopped: the first start installs the
@@ -52,7 +52,7 @@ services:
   # it never keeps the app down. What makes a version count as good is the health
   # check of `app`, which records it when it passes.
   whatsapp-init:
-    <<: *forge
+    <<: *coworkos
     volumes:
       - ${APP_DATA_ROOT}:/data
       - ${APP_DATA_DIR}/snapshots:/snapshots
@@ -68,10 +68,10 @@ services:
         else
           node tools/server/whatsapp-install.mjs
         fi
-        node tools/server/pre-migrate-snapshot.mjs confirm || echo 'Forge: version not recorded; the health check tries again' >&2
+        node tools/server/pre-migrate-snapshot.mjs confirm || echo 'CoworkOS: version not recorded; the health check tries again' >&2
 
   app:
-    <<: *forge
+    <<: *coworkos
     volumes:
       - ${APP_DATA_ROOT}:/data
       - ${APP_DATA_DIR}/observability:/run/secrets:ro
@@ -105,10 +105,10 @@ services:
   # reaches the public internet only: never the app's default network, the LAN
   # or the tailnet. Agents' homes stay outside the Umbrel backup.
   computer:
-    image: ghcr.io/guivarelaxp/forge:computer-__FORGE_COMMIT_SHA__@__FORGE_COMPUTER_DIGEST__
+    image: ghcr.io/guivarelaxp/coworkos:computer-__COWORKOS_COMMIT_SHA__@__COWORKOS_COMPUTER_DIGEST__
     platform: linux/amd64
     user: "0:0"
-    hostname: forge-computer
+    hostname: coworkos-computer
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
@@ -120,10 +120,10 @@ services:
       - no-new-privileges:true
     environment:
       COMPUTER_CONTROL_UID: "1000"
-      COMPUTER_CONTROL_INTERFACE: "forgectl"
+      COMPUTER_CONTROL_INTERFACE: "coworkosctl"
     networks:
       computer_control:
-        interface_name: forgectl
+        interface_name: coworkosctl
       computer_egress:
         gw_priority: 1
     volumes:
